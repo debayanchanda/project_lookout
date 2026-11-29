@@ -1,5 +1,7 @@
 # Hybrid-AI Privacy-First Family Safety Monitor — `#BuildHybridAI 2026` Spec
 
+> **Historical v1 — reference only.** The current product scope is the [detailed v2 spec](docs/superpowers/specs/2026-11-29-family-safety-monitor-design.md), including its §29 review. Use the [shared contract](contract/CONTRACT.md) and [types](contract/types.ts) for web/mobile data. V1's web-only and no-Firebase assumptions are superseded.
+
 > **Status:** Hackathon Sprint Spec (Adapted from `camera-laptop-pilot-spec.md`)  
 > **Target Event:** `#BuildHybridAI 2026` (Google Firebase on Devpost)  
 > **Hard Deadline:** Nov 30, 2026, 2:00 PM PST (**Dec 1, 2026, 3:30 AM IST**)  

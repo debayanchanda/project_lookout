@@ -7,6 +7,7 @@
 > **Category:** Best Web/Chrome App (primary) + Grand Prize; multi-platform via mobile apps built in parallel
 > **Team:** web app = builder 1; Android/iOS apps = builder 2, in parallel. No pre-existing code.
 > **Supersedes:** `buildhybridai-2026-spec.md` (reference only)
+> **Pre-build review:** See §29 for conflicts, the confirmed Firebase choices, and remaining implementation dependencies. `contract/types.ts` / `contract/CONTRACT.md` win when this draft disagrees about wire fields. Firebase provisioning does not mean the app or notification backend exists.
 >
 > Legend: **[Decided]** = agreed with the team. **[Proposal]** = Claude's call, open to change. **[Builder]** = left to the implementer. **[Verify]** = must be confirmed by a smoke test before relying on it.
 
@@ -1046,3 +1047,64 @@ Component/state structure, styling, exact prompts, cloud model names, threshold 
 - [ ] Devpost text: how AI Logic hybrid is used (routes, reasons, Rule A), features, value proposition, audience, third-party libraries, no pre-existing code.
 - [ ] Category: Best Web/Chrome App; mobile platforms listed only if shown working.
 - [ ] README: architecture diagram, setup (Firebase, App Check debug token, go2rtc + Tapo, Nano flags), mobile build instructions, disclaimer.
+
+---
+
+## 29. Pre-build review and Firebase setup (2026-11-29)
+
+### 29.1 Scope and source of truth
+
+Reviewed the complete detailed spec, both historical root specs (`SPEC.md` and `buildhybridai-2026-spec.md`), the web implementation plan, `contract/CONTRACT.md`, `contract/types.ts`, the mobile handoff, repository configuration and AGPL-3.0 license. The current authorized work is **Firebase setup and document review**. Web UI, detection, AI routing, Cloud Functions and native applications are subsequent work. The teammate builds native Android/iOS in parallel once implementation begins.
+
+Product scope comes from this v2 document. Wire formats come from the versioned contract and types. The old root specs are historical. Findings below are implementation prerequisites/recommendations, not an unannounced contract version change. Both builders still need to agree on additions under CONTRACT §0.
+
+### 29.2 Confirmed setup decisions
+
+- Existing project: **`project-lookout-11c52`**, project number **`885045576809`**; billing was already enabled.
+- Firestore: **Standard**, `(default)`, **`us-central1` (Iowa)**, selected by the user. Use `us-central1` for future Functions too.
+- Shared native identifiers: **`com.lookout.family`** for Android and iOS, selected by the user. Web app reused; Android/iOS Firebase app registrations created.
+- Mobile signing fingerprints, Apple Team ID, App Attest/APNs credentials are explicitly deferred. Do not block this setup/review on obtaining them.
+- Google and Anonymous Auth enabled. AI Logic configured for the Gemini Developer API. Web App Check uses reCAPTCHA Enterprise; a development debug token is stored locally outside Git.
+- App Check enforced for Firestore, Storage and AI Logic. Native clients will need their own registered debug tokens or working production providers before using these services. Auth enforcement is not enabled. Callable enforcement belongs in the future Functions implementation.
+- Rules, indexes, Remote Config defaults, Hosting configuration, emulator configuration and public environment template live at the repository root. Current service verification and commands are in [the mobile/setup handoff](../../TEAMMATE-START-HERE.md#6-firebase-setup-and-local-development).
+
+### 29.3 Findings to settle before implementation
+
+| Priority / area | Finding and concrete action |
+|---|---|
+| P0: alert timing | §1.5 / Rule A say AI must never block an alert, but §8.6 awaits models and can enter `WATCHING` after AI says no. Decide a deterministic alert threshold and latency bound first. Once that threshold fires, create/queue the alert immediately and enrich it asynchronously; AI must not silently suppress it. Test slow/unavailable/contradictory models. |
+| P0: privacy meaning | V1 says strict zero-cloud; v2 permits cloud text and always syncs metadata for mobile. Define `strictLocal` precisely before showing it in UI. A label implying no cloud traffic is incompatible with Firebase sync. Keep cloud-frame consent and optional alert-image consent separate. |
+| P0: visual fallback | §1.2 says visuals leave only when justified; §9.1's periodic note cloud fallback can send routine frames. Set a per-task permission matrix. Until agreed, keep routine cloud frames disabled and report image bytes honestly, separately from video bytes. |
+| P0: shared fields | §8.8 uses `note_ids`; §11.1 uses `text/noteIds`, note `at/until`, rollup `hour`, hub `coverage`, and indexes with `openedAt`. Contract uses `answer/noteTimes`, `detectedAt/untilAt/serverAt`, `hourStart`, and `state`. Use the contract names; current indexes do. `test_rule` commands are not in contract v1. |
+| P0: Remote Config | Dotted names in §11.4 / CONTRACT §11 are logical names, not valid Firebase parameter keys. Deployed wire keys replace dots with underscores, e.g. `ai_cloudFastModel`. Both clients must use the mapping in the handoff. No document fields or callable signatures were renamed. |
+| P0: trusted bootstrap | Home creation, membership creation, owner settings/contact/rule writes and the single-Hub lease need validated interfaces. Current setup rules deny these writes. Do not let clients assign themselves a role, edit `users.homes`, or join by home ID without a trusted admin provisioning membership. |
+| P0: pairing role | CONTRACT §4 passes `role` to `claimPairingCode`, while §11.5 derives it from the code. The stored code must determine the granted role. Claim atomically, enforce expiry even before TTL cleanup, and persist failed-attempt rate limiting outside a transaction that rolls back on error. |
+| P0: private images | SDK uploads can mint reusable download tokens. Emulator checks showed a custom-metadata restriction did not prevent token creation and a create-only rule did not prevent replacement. Current Storage rules therefore deny all client writes. Implement and test a trusted token-free upload path before enabling images; check membership, consent, active privacy, actual JPEG bytes/dimensions, size and alert ownership. Never publish reusable download URLs in notifications/documents. |
+| P1: retention | A lifecycle rule makes images eligible for deletion after one day; it does not guarantee physical deletion at exactly 24 h. Rules additionally restrict authenticated reads to the first 24 h. Soft-delete retention must not silently retain these temporary images for another week. Notes/events/answers/rollups/AI logs lack a uniform Timestamp expiry field; agree that additive field before claiming their TTLs work. Only pairing-code `expiresAt` is currently defined and configured. |
+| P1: acknowledgements | §11.3's sketch omits `status`, `ackByName`, and later outcome edits. Follow CONTRACT §6: first ack wins, only that user edits outcome/note, later caregivers append only their own seen record. Current rules/tests cover this; clients still need transactions and a race integration test. |
+| P1: privacy command | CONTRACT §9 expects the Hub to update `homes.privacyUntil`. Current setup rules intentionally leave home writes closed. Add a narrowly validated privacy write or callable before building this flow; a successful command enqueue must not be displayed as applied. |
+| P1: missing schemas | `RuleDoc`, events, usage, AI logs, notification delivery state and Hub lease are not fully defined in `types.ts`. Add agreed schemas and rules before writing those paths. Unknown paths currently fail closed. |
+| P1: notification reliability | A `notifyVersion` field alone cannot make an external push/email send exactly once across crashes. Design durable delivery attempts, idempotency and retries; do not permanently discard failures. Confirm silent update payloads on each OS; a notification block can still produce visible alerts. Image arrival after the initial alert also needs an explicit update flow. |
+| P1: iOS answers | CONTRACT §7.2's plain-text fallback marks answers `found` unless a phrase appears. Absence of that phrase is not evidence. Validate structured output/citations; ungrounded fallback must be conservative (`not_found` under v1), never guessed certainty. |
+| P1: costs | Remote Config client caps are defaults, not a server-enforced financial limit. Add trusted per-user/home enforcement and actual service quotas before opening the public demo. A proposed $10 budget alert is not a hard cap; no billing budget has been created during setup. |
+| P1: plan ordering | Task 9 must retain secure rules, not defer them to Task 21. Native clients depend on early bootstrap/seed, pairing, FCM and Ask interfaces. Agree those milestones before splitting work. None of the promised seed/function commands exists yet. |
+| P1: runtime | Use a supported Functions runtime (Node 22) when Functions work begins; the draft's Node 20 is stale. Firebase region is now `us-central1`, replacing the illustrative `asia-south1`. |
+| P1: local capability | Provisioning AI Logic proves service setup, not on-device execution. Verify each target device, model availability/download, web user activation, structured output, offline fallback and honest route labels. Separately smoke-test go2rtc/PNA/CORS/canvas access before depending on camera ingestion. |
+
+### 29.4 Security baseline and limits
+
+The Firestore rules validate the current contract's supported client writes, require an existing parent home and membership, restrict role-specific writes, and protect membership and notification fields. User profiles are private; unknown paths and all client deletes are denied. Server Admin SDK calls bypass these rules and must perform their own validation. Setup rules deliberately do not implement missing product workflows.
+
+Rules impose bounded payloads (including at most 10 FCM tokens, route steps, note citations or matched rule IDs, and 20 seen entries). These are prototype limits to review with the builders; client readers must still ignore unknown optional fields. A newly added client-write field requires an explicit validator/rules update even though readers remain forward compatible. MIME/size rules alone cannot validate actual JPEG contents.
+
+I've set up prototype Security Rules to keep the data in Firestore safe. They are designed to be secure for home membership isolation, role-restricted writes, immutable acknowledgement ownership and bounded document fields. However, you should review and verify them before broadly sharing your app. If you'd like, I can help you harden these rules.
+
+### 29.5 Documentation checked against current Firebase references
+
+- [Remote Config parameter naming](https://firebase.google.com/docs/remote-config/parameters): physical keys use letters, digits and underscores.
+- [Web hybrid setup](https://firebase.google.com/docs/ai-logic/hybrid/web/get-started), [Android hybrid setup](https://firebase.google.com/docs/ai-logic/hybrid/android/get-started), [iOS hybrid setup](https://firebase.google.com/docs/ai-logic/hybrid/ios/get-started): device support and initialization must be tested per platform.
+- [AI Logic model support](https://firebase.google.com/docs/ai-logic/models): configured defaults are `gemini-3.8-flash` / `gemini-4-hydrogen`. A live cloud text smoke test returned `OK` from the fast model with App Check. The strong model, production attestation and on-device inference still need integration tests.
+- [Functions runtimes](https://firebase.google.com/docs/functions/manage-functions): use Node 22 for the planned backend.
+- [Storage lifecycle](https://docs.cloud.google.com/storage/docs/lifecycle), [soft deletion](https://docs.cloud.google.com/storage/docs/soft-delete), [authenticated SDK downloads and CORS](https://firebase.google.com/docs/storage/web/download-files): expiry, retention and authenticated access are separate controls.
+
+The hackathon dates, eligibility and judging claims above were reviewed as supplied spec content; they were not independently re-certified against the organizer's live rules in this Firebase setup pass.
