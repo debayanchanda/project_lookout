@@ -1,9 +1,10 @@
 # Lookout: Shared Contract (Web Hub ↔ Mobile Apps ↔ Firebase)
 
-> **Version:** 1.0 (Nov 29, 2026)
+> **Version:** 1.1 (Nov 29, 2026)
 > **Owners:** web builder + mobile builder. **Both must agree before any change.**
 > **Source of truth for types:** [`types.ts`](types.ts). This file explains the rules around them.
 > **Full product spec:** [`../docs/superpowers/specs/2026-11-29-family-safety-monitor-design.md`](../docs/superpowers/specs/2026-11-29-family-safety-monitor-design.md)
+> **v1.1 changelog (additive / clarifications):** physical Remote Config keys (`_` instead of `.`), server-derived role in `claimPairingCode`, platform-specific FCM delivery (data-only on Android, APNs on iOS), skip offline Hub in mobile Ask, conservative iOS fallback confidence, `RuleDoc` type added, single-codebase Flutter + native AI bridge architecture.
 
 ## 0. How to change this contract
 1. Propose the change in chat with the other builder (what field, why).
@@ -63,36 +64,56 @@ Mobile **writes**: `members/{ownUid}.fcmTokens`, alert acknowledgement fields, `
 
 **Joining a home (pairing):**
 1. The owner opens **Settings → Devices → Add device** in the web portal. It calls Function `createPairingCode` → returns a 6-digit `code` and a QR (`fsm://pair?code=123456`). Valid **15 minutes**, single use.
-2. The mobile app scans the QR or the user types the code, then calls Function `claimPairingCode({ code, role: "caregiver" })`.
-3. The Function checks expiry/unused, adds `homes/{homeId}/members/{uid}` with role `caregiver`, appends `homeId` to `users/{uid}.homes`, marks the code used, and returns `{ homeId, homeName }`.
-4. Errors: `not-found` (wrong code), `deadline-exceeded` (expired), `already-exists` (used), `permission-denied`.
+2. The mobile app scans the QR or the user types the code, then calls Function `claimPairingCode({ code, deviceName? })`. The **stored pairing code** determines the granted role (`caregiver` or `hub`); clients never supply or escalate their own role.
+3. The Function checks expiry synchronously (even before TTL cleanup) and unused state, adds `homes/{homeId}/members/{uid}` with the code's role, appends `homeId` to `users/{uid}.homes`, marks the code used, and returns `{ homeId, homeName, role }`.
+4. Errors: `not-found` (wrong code), `deadline-exceeded` (expired), `already-exists` (used), `resource-exhausted` (rate limit), `permission-denied`.
 
-**Dev fallback until the Functions exist:** a hidden "Join by home ID" screen; the web builder adds you as a member manually.
+**Dev fallback until the Functions exist:** a dev-only home switcher after an admin provisions a dev home and adds your `uid` to `homes/{homeId}/members/{uid}` and `users/{uid}.homes` (current deployed rules block client self-enrollment).
 
 ---
 
 ## 5. Push notifications
 **Token registration:** on sign-in and on every token refresh, add the token to `homes/{homeId}/members/{uid}.fcmTokens` (array, use `arrayUnion`; dedupe). On sign-out, remove it (`arrayRemove`).
 
-**Payload** (FCM **data** message, plus a notification block for display):
+**Payload** (platform-specific FCM blocks so background handling works on both OSes):
 ```json
 {
-  "notification": { "title": "Possible fall in the kitchen", "body": "14:02 · On the floor beside the table, not moving" },
   "data": {
     "kind": "alert",
     "homeId": "abc123",
     "alertId": "def456",
+    "title": "Possible fall in the kitchen",
+    "body": "14:02 · On the floor beside the table, not moving",
     "type": "fall",
     "severity": "urgent",
     "status": "open",
     "escalationLevel": "0",
     "hasImage": "true"
+  },
+  "android": {
+    "priority": "high"
+  },
+  "apns": {
+    "headers": { "apns-priority": "10" },
+    "payload": {
+      "aps": {
+        "alert": {
+          "title": "Possible fall in the kitchen",
+          "body": "14:02 · On the floor beside the table, not moving"
+        },
+        "thread-id": "def456",
+        "interruption-level": "time-sensitive",
+        "sound": "default"
+      }
+    }
   }
 }
 ```
+- **Why no top-level `notification` block:** On Android, a top-level `notification` block causes the OS tray to swallow background messages without calling `onMessageReceived()`, which breaks BigPicture image fetch and silent `alert_update` replacement. Sending **data-only** to Android lets the app choose the notification channel, fetch the optional alert JPEG, and replace/cancel using `alertId.hashCode()`.
+- **iOS silent updates (`kind: "alert_update"`):** Omit `aps.alert` and `aps.sound`, and set `"content-available": 1` with `apns-push-type: background`, `apns-priority: 5`.
 - All `data` values are **strings** (FCM rule). Payload < 4 KB, so the **image is never in the payload**.
-- If `hasImage == "true"`, download from Storage path `homes/{homeId}/alerts/{alertId}.jpg` (see §8).
-- Updates to the same alert (re-notify, acknowledged, resolved) are sent with the same `alertId`. Use it as the notification tag/thread ID so they **replace** rather than stack.
+- If `hasImage == "true"`, download from Storage path `homes/{homeId}/alerts/{alertId}.jpg` (see §8). On iOS hackathon builds, show the image inside Alert Detail rather than building a Notification Service Extension.
+- Updates to the same alert (re-notify, acknowledged, resolved) are sent with the same `alertId`. Use it as the notification ID / thread ID so they **replace** rather than stack.
 - **`kind` values:** `alert` (new or re-notify), `alert_update` (acknowledged/resolved: replace the notification silently), `hub_status` (Hub offline/online).
 
 **Severity → presentation:**
@@ -124,9 +145,9 @@ Mobile **writes**: `members/{ownUid}.fcmTokens`, alert acknowledgement fields, `
 **Rollups:** one per hour, ID `yyyymmddHH` in home time; `text` ≤ 200 chars.
 
 **Ask: the phone's routing (required order):**
-1. **On-device on the phone** via Firebase AI Logic (Android: Gemini Nano 4; iOS: Apple Foundation Models). Build the context (§7.1), call with the shared prompt and schema (§7.2). Label the answer `source: "on_device"`.
-2. If on-device is unavailable or the context is too long: write a command (below) and wait up to **8 s** for `answers/{commandId}` from the Hub (`source` as given by the Hub).
-3. If no Hub answer in 8 s: call **cloud** via Firebase AI Logic with the same prompt/context, `source: "in_cloud"`.
+1. **On-device on the phone** via the native Firebase AI Logic hybrid bridge (Android: `firebase-ai` + `firebase-ai-ondevice` Gemini Nano 4; iOS: `FirebaseAILogic` + Apple `FoundationModels` `SystemLanguageModel.default`). Build the context (§7.1), call with the shared prompt and schema (§7.2). Label the answer `source: "on_device"`.
+2. If on-device is unavailable or the context is too long **and** the Hub is online (`hubStatus/current.lastBeatAt` within 2 min): write a command (below) and wait up to **`ai_askHubTimeoutSec` (default 8 s)** for `answers/{commandId}` from the Hub (`source` as given by the Hub). If the Hub is already offline, skip step 2 immediately to avoid wasting 8 s.
+3. If no Hub answer in 8 s (or Hub is offline): call **cloud** via Firebase AI Logic with the same prompt/context (`source: "in_cloud"`). Note: text-only Ask to cloud is permitted even when `settings.strictLocal == true` (which blocks cloud *frames*), and must be transparently labelled `"Answered in the cloud"`.
 4. Show the source on the answer ("Answered on this phone" / "Answered by the home computer" / "Answered in the cloud").
 
 **Ask command (mobile writes):**
@@ -163,8 +184,8 @@ Output (JSON):
 
 **Per-platform implementation of the schema:**
 - **Web:** Firebase `Schema.object(...)` in `generationConfig.responseSchema`.
-- **Android (Kotlin):** a `@Generable` data class `AskOutput(answer: String, noteTimes: List<String>, confidence: Confidence)` with KSP. Required for on-device/hybrid structured output (manual schemas aren't supported there).
-- **iOS (Swift):** structured output on-device is supported per Firebase docs but documentation is thin: **verify first**. Fallback: ask for a plain-text answer (≤ 60 words), set `noteTimes` by extracting `\b\d{2}:\d{2}\b`, and `confidence = "found"` unless the text says it didn't see it.
+- **Android (Kotlin — native bridge inside Flutter app):** `com.google.firebase:firebase-ai` + `firebase-ai-ondevice` (`OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)` / `ONLY_ON_DEVICE`). Structured output via `@Generable` data class + KSP or strict JSON prompt validated in code.
+- **iOS (Swift — native bridge inside Flutter app):** `FirebaseAILogic` (`ai.geminiLanguageModel(name: cloudModel)`) + Apple `FoundationModels` (`SystemLanguageModel.default`) via a shared `LanguageModelSession` interface. Structured output uses `@Generable` `AskOutput` (verified in smoke test). If falling back to plain text: extract `\b\d{2}:\d{2}\b` for `noteTimes`; mark `confidence = "found"` **only** when grounded citations (`noteTimes`) exist and the answer is not a refusal, otherwise `"not_found"` (never guess certainty).
 
 ---
 
@@ -192,7 +213,12 @@ Treat the Hub as **offline** if `lastBeatAt` is older than **2 minutes**, regard
 ---
 
 ## 11. Remote Config keys the app may read
-`ai.cloudFastModel` (string), `ai.askHubTimeoutSec` (8), `ai.onDeviceMaxTokensAndroid` (3000), `ai.onDeviceMaxTokensIos` (3500), `app.minVersion` (string; show "Please update" below it).
+Use the **physical underscored Firebase parameter names** (dots are not valid in Firebase Remote Config):
+- `ai_cloudFastModel` (string, default `"gemini-3.8-flash"`)
+- `ai_askHubTimeoutSec` (number, default `8`)
+- `ai_onDeviceMaxTokensAndroid` (number, default `3000`)
+- `ai_onDeviceMaxTokensIos` (number, default `3500`)
+- `app_minVersion` (string, default `"0.1.0"`; show "Please update" below it)
 
 ---
 

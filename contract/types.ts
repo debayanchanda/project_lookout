@@ -1,6 +1,6 @@
 /**
  * Lookout shared contract types: Web Hub <-> Mobile apps <-> Firebase.
- * Version 1.0 (2026-11-29). See CONTRACT.md for rules. Additive changes only.
+ * Version 1.1 (2026-11-29). See CONTRACT.md for rules. Additive changes only.
  *
  * Conventions:
  *  - detectedAt / *At numbers are epoch milliseconds (client clock).
@@ -200,11 +200,46 @@ export interface PairingCodeDoc {                // pairingCodes/{code}
   usedBy?: string;
 }
 
+export interface RuleClause {
+  event_type:
+    | "person_present"
+    | "zone_entry"
+    | "zone_exit"
+    | "possible_fall"
+    | "help_gesture"
+    | "absence"
+    | "still_too_long";
+  zone_name: string | null;
+  schedule: {
+    all_day: boolean;
+    start_hhmm?: string;
+    end_hhmm?: string;
+    days?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+  };
+  duration_min: number | null;
+  visual_question: string | null;
+}
+
+export interface RuleDoc {                       // homes/{homeId}/rules/{ruleId}
+  text: string;
+  humanSummary: string;
+  clauses: RuleClause[];
+  state: "draft" | "needs_clarification" | "active" | "paused" | "error";
+  builtIn?: boolean;
+  cooldownMin: number;
+  urgent: boolean;
+  createdBy: string;
+  updatedAt: Timestamp;
+  version: number;
+}
+
 // ---------- Push payload (FCM data; all values are strings) ----------
 export interface PushData {
   kind: "alert" | "alert_update" | "hub_status";
   homeId: string;
   alertId?: string;
+  title?: string;                                // included for Android data-only display
+  body?: string;                                 // included for Android data-only display
   type?: AlertType;
   severity?: Severity;
   status?: AlertStatus;
@@ -217,4 +252,12 @@ export interface AskOutput {
   answer: string;
   noteTimes: string[];
   confidence: "found" | "partial" | "not_found";
+}
+
+// ---------- Mobile Flutter <-> Native AI Bridge result ----------
+export interface HybridBridgeResult extends AskOutput {
+  source: "on_device" | "in_cloud";
+  latencyMs: number;
+  modelName?: string;
+  escalationReason?: EscalationReason;
 }

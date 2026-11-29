@@ -647,31 +647,37 @@ Region: one region close to users (e.g. `asia-south1`) **[Builder]**. All callab
 
 ---
 
-## 16. Mobile apps (Android / iOS): parallel track [Decided]
+## 16. Mobile app (iOS & Android, single Flutter codebase): parallel track [Decided]
 
-### 16.1 Scope for the submission
-- **Built by teammate**, in parallel, for **Gemini Nano 4–capable Android devices** and **Apple Foundation Models–capable iOS devices** only. **[Decided]**
-- **Stack [Decided]:** native. **Android: Kotlin** (Jetpack Compose suggested; Kotlin rather than Java because Firebase AI Logic's on-device structured output uses Kotlin `@Generable` data classes with KSP), `com.google.firebase:firebase-ai` + `firebase-ai-ondevice`, FCM, Firestore, Auth, App Check (Play Integrity). **iOS: Swift** (SwiftUI suggested), iOS 26+, `FirebaseAILogic` via SPM with the hybrid model (`.hybridModel(primary: SystemLanguageModel.default, secondary: cloudModel)`), FCM/APNs, Firestore, Auth, App Check (App Attest).
-- **Scope across two native codebases [Proposal]:** build the **same thin feature set on both** rather than one full app: (1) sign-in + join home, (2) alert list + push + acknowledge, (3) Ask answered on-device. Multi-platform counts toward the Grand Prize, and the platform awards follow the single category we select (Web/Chrome), so breadth beats depth here. Image notifications, privacy switch and timeline are next.
-- **Platform notes:** Android on-device takes text + a single Bitmap (not needed for Ask); iOS on-device is **text only** with a ~4,096-token limit and is labelled experimental; structured output on iOS on-device is **[Verify]** (fallback: plain-text answer, extract `HH:MM` times with a regex).
-- **No judge demo mode** in the apps; shown in the video and via README build instructions. **[Decided]**
-- **Connected mode first** **[Proposal]**: pair with the web Hub's home, receive push (with image if enabled), acknowledge, ask questions, toggle privacy mode, view the alert list and timeline.
-- **Required for the "hybrid on mobile" claim:** at least one real on-device Firebase AI Logic call per platform shown in the video. Natural choice: **Ask the timeline answered on-device on the phone** from synced notes (text-only, so it works on iOS too). Optional: on-device rewording of the alert into a short spoken/notification summary.
+> **Full mobile spec & build plan:** See [`../plans/2026-11-29-family-safety-monitor-mobile.md`](../plans/2026-11-29-family-safety-monitor-mobile.md).
+
+### 16.1 Scope and architecture for the submission
+- **Built by teammate** as **one shared Flutter app (`mobile/`) targeting both iOS and Android**, with a thin native platform channel (`MethodChannel("com.lookout.family/hybrid_ai")`) on each OS calling the official **Firebase AI Logic** hybrid SDKs. **[Decided]**
+- **Why Flutter + native AI bridge:** ~95 % of the app (UI, Auth, Firestore listeners/transactions, Storage, FCM, Remote Config, App Check, Ask context builder, timezone formatting) is written once in Dart, while the 5 % hybrid AI call invokes the exact official native Firebase AI Logic hybrid SDKs required by `#BuildHybridAI 2026`:
+  - **iOS (`mobile/ios/Runner/HybridAIBridge.swift`, iOS 26+ on Apple Intelligence–capable iPhone):** Swift Package Manager (`flutter config --enable-swift-package-manager`) with `FirebaseAILogic` + `FirebaseAppCheck` + Apple `FoundationModels`. Uses Apple's shared `LanguageModelSession` API with `SystemLanguageModel.default` on-device and `FirebaseAI.firebaseAI(backend: .googleAI()).geminiLanguageModel(name: cloudModel)` for cloud fallback (Firebase Apple SDK v13+ replaced the removed `GenerativeModelSession`/`HybridModel` types with `geminiLanguageModel`). Text-only on-device, ~4,096-token window (prompt budget 3,500 via `ai_onDeviceMaxTokensIos`).
+  - **Android (`mobile/android/.../HybridAIBridge.kt`, Gemini Nano 4–capable Android devices):** `com.google.firebase:firebase-ai` + `com.google.firebase:firebase-ai-ondevice` with `OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)` (and `ONLY_ON_DEVICE` for the proof/strict test), prompt budget 3,000 via `ai_onDeviceMaxTokensAndroid`. Structured output via `@Generable` + KSP or validated JSON.
+- **Shared thin feature set across both OSes:** (1) Google sign-in + join home (pairing code/QR or dev-seeded membership), (2) live alert list + push + transactional acknowledge, (3) **Ask the timeline answered on-device** with honest source badge. Next: in-app alert images, privacy switch, activity timeline, Hub status, read-only rules list.
+- **No judge demo mode** in the mobile app; shown in the video and via README build instructions. **[Decided]**
+- **Connected mode first** **[Decided]**: pair with the web Hub's home, receive alerts, acknowledge, ask questions, toggle privacy mode, view timeline.
+- **Required for the "hybrid on mobile" claim:** at least one real on-device Firebase AI Logic call per claimed platform shown in the ≤ 3-minute video. Only claim a mobile platform on Devpost if it is recorded working on-device on physical hardware.
 - **Standalone mode** (the phone as the Hub): stretch / after the hackathon.
 
-### 16.2 Shared contract (agree in the first hour) [Proposal]
-Lives in `contract/` (TypeScript types + `CONTRACT.md`). Covers exactly: §11.1 collections the app reads/writes (`homes`, `members`, `alerts`, `notes`, `rollups`, `commands`, `answers`, `hubStatus`), §10.2 alert fields, §11.2 Storage path, push payload, pairing flow (§12.3), privacy command, and Ask command/answer. **Changes to the contract are announced to the other builder before merging.**
+### 16.2 Shared contract
+Lives in `contract/` (`types.ts` + `CONTRACT.md` **v1.1**). Covers exact Firestore collections (`homes`, `members`, `alerts`, `notes`, `rollups`, `commands`, `answers`, `hubStatus`, `rules`), alert fields, Storage path, platform-specific FCM payload (data-only on Android, APNs on iOS), pairing flow (`claimPairingCode({ code, deviceName? })`), privacy command, Ask command/answer, and physical underscored Remote Config keys (`ai_cloudFastModel`, `ai_askHubTimeoutSec`, `ai_onDeviceMaxTokensAndroid`, `ai_onDeviceMaxTokensIos`, `app_minVersion`). **Changes to the contract are announced to the other builder before merging.**
 
 ### 16.3 Mobile behaviour details
-- **Ask routing on the phone:** on-device (Nano / Apple model via Firebase) over notes fetched for the time range → if unavailable or too long → write a command for the Hub (8 s) → cloud.
-- **iOS:** Apple's model is text-only via Firebase; any image question goes to cloud; the iOS on-device context limit (~4,096 tokens) applies, so use rollups.
+- **Ask routing on the phone:**
+  1. Check native on-device availability + token budget → call native `HybridAIBridge` on-device (Apple `SystemLanguageModel.default` on iOS / Gemini Nano 4 via `firebase-ai-ondevice` on Android).
+  2. If unavailable or over token budget **and** `hubStatus/current.lastBeatAt` is fresh (< 2 min) → write `commands` `{ kind: "ask" }` and wait up to `ai_askHubTimeoutSec` (8 s) for `answers/{commandId}`. Skip immediately if Hub is offline.
+  3. Otherwise → call cloud Gemini via `FirebaseAILogic` (`geminiLanguageModel` on iOS / `ONLY_IN_CLOUD` on Android).
+- **iOS:** Apple's on-device model is text-only (~4,096 tokens); use rollups when over 3,500 tokens. Structured output via `@Generable` is verified first; if falling back to plain text, mark `confidence = "found"` only when valid `HH:MM` citations exist and the text is not a refusal (otherwise `"not_found"`).
 - **Push edge cases:**
-  - Notification arrives for an alert already acknowledged → the app shows "Already handled by Priya at 14:03".
-  - Image deleted (after 24 h) or alert images disabled → show the text-only card.
-  - Token refresh → update `members/{uid}.fcmTokens` (dedupe; remove tokens that error as unregistered).
-  - App killed / phone in Do Not Disturb → urgent alerts use a high-priority notification channel (Android) / time-sensitive interruption level (iOS) **[Builder]**.
-  - Two caregivers acknowledge at once → transaction; the second sees "also seen".
-- **Rich notifications:** Android big-picture style; iOS needs a Notification Service Extension to attach the image.
+  - Android receives **data-only** high-priority FCM messages so `onMessageReceived` runs in the background, fetches optional alert JPEGs for BigPicture style, uses the right channel, and silently updates/cancels notifications on `alert_update` using `alertId.hashCode()`.
+  - iOS receives APNs `aps` alerts (`thread-id: alertId`, `interruption-level: time-sensitive` for urgent, background `content-available: 1` for silent `alert_update`). **Hackathon scope cut:** display alert images in-app on iOS rather than building a `NotificationServiceExtension`. If building with a free Apple ID (no APNs capability), rely on the live Firestore listener while the app is open.
+  - Notification arrives for an alert already acknowledged → app shows "Already handled by Priya at 14:03".
+  - Image deleted (after 24 h) or alert images disabled → show text-only card.
+  - Token refresh → update `members/{uid}.fcmTokens` (`arrayUnion`; remove on sign-out).
+  - Two caregivers acknowledge at once → Firestore transaction; the second appends to `alsoSeenBy` and sees "Already handled by {name} at {time}".
 - **Live view:** stretch (peer-to-peer WebRTC from go2rtc; TURN needed outside the home network).
 
 ### 16.4 Privacy change for mobile

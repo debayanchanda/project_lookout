@@ -21,20 +21,31 @@ You're building the Android/iOS app in parallel with the web Hub. Read in this o
 - Spec §11.5: Cloud Functions (pairing, push) you depend on.
 - Spec §23: video script (your shots: push with image, on-device Ask on the phone).
 
-## 2a. Your stack (decided: native)
-**Android: Kotlin** (Compose suggested; use Kotlin, not Java: on-device structured output needs `@Generable` data classes + KSP)
-- `com.google.firebase:firebase-ai` + `com.google.firebase:firebase-ai-ondevice` (beta), Firebase BoM, `firebase-messaging`, `firebase-firestore`, `firebase-auth`, `firebase-appcheck-playintegrity` (+ debug provider).
-- Hybrid: `Firebase.ai(backend = GenerativeBackend.googleAI())` with `OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)` (or `ONLY_ON_DEVICE` for the proof shot). Gemini Nano 4 downloads in the background via AICore/ML Kit on first use: trigger it early and show status.
-- Single-turn only; text (+ one Bitmap) on-device.
+## 2a. Your stack (decided: single Flutter codebase + native Firebase AI Logic bridges)
 
-**iOS: Swift** (SwiftUI suggested), iOS 26+, Apple Intelligence enabled on the device
-- `FirebaseAILogic` via Swift Package Manager (firebase-ios-sdk), `FirebaseMessaging`, `FirebaseFirestore`, `FirebaseAuth`, `FirebaseAppCheck` (App Attest + debug).
-- Hybrid: `ai.generativeModelSession(model: .hybridModel(primary: FirebaseAI.SystemLanguageModel.default, secondary: ai.geminiModel(name: <cloud model>)))`. Text only on-device, ~4,096 tokens, experimental.
-- Push needs an APNs key uploaded to Firebase. A free Apple ID can run on your own device but **can't use push**; if you have no paid account, show alerts via a live Firestore listener while the app is open (fine for the video).
+> **Detailed mobile spec & task plan:** [`superpowers/plans/2026-11-29-family-safety-monitor-mobile.md`](superpowers/plans/2026-11-29-family-safety-monitor-mobile.md)
 
-**Scope for both apps (same thin set):** sign-in + join home → alert list + push + acknowledge → Ask answered **on-device**. Then image notifications, privacy switch, timeline.
+**Why one codebase:** ~95 % of the app (UI, Auth, Firestore, Storage, FCM, Remote Config, App Check, Ask context builder) lives in **one shared Flutter/Dart app (`mobile/`)**, while the hybrid on-device/cloud AI call goes through a thin `MethodChannel("com.lookout.family/hybrid_ai")` into the official native Firebase AI Logic SDK on each OS. This satisfies `#BuildHybridAI 2026` rules on both iOS and Android without building two separate UIs.
 
-**First thing to do:** a 10-line on-device smoke test on each phone (the shared Ask prompt from CONTRACT §7.2 with 5 made-up notes) and confirm the response says it ran on-device. That's the hackathon requirement for each platform.
+**Shared Flutter layer (`mobile/lib/`):**
+- Flutter 3.44+ / Dart 3.12+ with Swift Package Manager enabled (`flutter config --enable-swift-package-manager`).
+- Packages: `firebase_core`, `firebase_auth`, `google_sign_in`, `cloud_firestore`, `firebase_messaging`, `firebase_storage`, `firebase_app_check`, `firebase_remote_config`, `cloud_functions`, `flutter_local_notifications`, `timezone`, `go_router`.
+
+**iOS native bridge (`mobile/ios/Runner/HybridAIBridge.swift`) — iOS 26+, Apple Intelligence enabled:**
+- SPM packages from `firebase-ios-sdk` (v12.13+ / v13+): `FirebaseAILogic`, `FirebaseAppCheck` (App Attest + `AppCheckDebugProviderFactory` in debug).
+- Hybrid pattern (Firebase Apple SDK v13+ replaced the removed `GenerativeModelSession`/`HybridModel` types): uses Apple's native `FoundationModels` `LanguageModelSession` with **`SystemLanguageModel.default`** for on-device execution and **`FirebaseAI.firebaseAI(backend: .googleAI()).geminiLanguageModel(name: cloudModel)`** for cloud fallback. Both share the same `LanguageModel` protocol + `@Generable` structured output surface.
+- Text-only on-device (~4,096 tokens; prompt budget `3,500` via `ai_onDeviceMaxTokensIos`).
+- Push needs an APNs key uploaded to Firebase. A free Apple ID can run on your physical iPhone via Xcode but **can't use APNs push**; show alerts via the live Firestore listener while the app is open. Show alert images in-app (no Notification Service Extension in hackathon scope).
+
+**Android native bridge (`mobile/android/app/src/main/kotlin/com/lookout/family/HybridAIBridge.kt`) — Gemini Nano 4–capable devices:**
+- Gradle deps: Firebase BoM (`com.google.firebase:firebase-bom:34.10.0+`), `com.google.firebase:firebase-ai`, `com.google.firebase:firebase-ai-ondevice` (beta), `firebase-appcheck-playintegrity` (+ debug provider).
+- Hybrid: `Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(modelName = cloudModel, onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE))` (or `ONLY_ON_DEVICE` for the proof shot). Gemini Nano downloads via AICore/ML Kit on first use — trigger early and show status.
+- Single-turn, text (+ single Bitmap if needed) on-device; prompt budget `3,000` via `ai_onDeviceMaxTokensAndroid`.
+- Receives **data-only** high-priority FCM messages so `onMessageReceived` runs in the background (supporting BigPicture alert image + silent `alert_update` replacement).
+
+**Scope (one shared app for both OSes):** sign-in + join home → live alert list + push + acknowledge → **Ask answered on-device** with source badge. Then in-app alert images, privacy switch, activity timeline, Hub status.
+
+**First thing to do:** scaffold `mobile/`, drop in `GoogleService-Info.plist` / `google-services.json`, register the App Check debug token in Firebase Console, and run a 10-line on-device smoke test through `HybridAIBridge` with 5 made-up notes confirming `source == "on_device"`. That's the hackathon requirement for each claimed platform.
 
 ## 3. Skip (web-only internals)
 Spec §4–6 (web code, vision, detectors), §8.1–8.4 and §8.9–8.10 (web router internals), §17 (web demo), §22 (web plan).
@@ -46,9 +57,11 @@ Spec §4–6 (web code, vision, detectors), §8.1–8.4 and §8.9–8.10 (web ro
 4. Web builder runs `npm run seed -- --home dev --uid <your uid>` (Sunday night) so you can build against real-looking data.
 
 ## 5. Rules of the road
-- Contract changes: tell the other person first; additive only.
-- On-device inference **must** go through Firebase AI Logic (Android `firebase-ai` + `firebase-ai-ondevice`; iOS Firebase AI Logic hybrid with Apple Foundation Models). Calling Gemini Nano/AICore or Apple `FoundationModels` directly doesn't count for the hackathon.
-- No keys or secrets in the repo.
+- Contract changes: tell the other person first; additive only (`contract/CONTRACT.md` is currently **v1.1**).
+- On-device/hybrid inference **must** go through the native Firebase AI Logic bridges (`mobile/ios/Runner/HybridAIBridge.swift` using `FirebaseAILogic` `geminiLanguageModel` + `FoundationModels` `SystemLanguageModel.default`; `mobile/android/.../HybridAIBridge.kt` using `firebase-ai` + `firebase-ai-ondevice`). Never bypass Firebase AI Logic or rely solely on Dart's cloud-only `firebase_ai` plugin.
+- Document both native bridge paths explicitly in `README.md` and the Devpost description so automated and human judges see Firebase AI Logic called at runtime on each platform.
+- Only claim iOS or Android on Devpost if you show real on-device execution on physical hardware in the ≤ 3-minute video.
+- No keys, debug tokens, `google-services.json`, `GoogleService-Info.plist`, or secrets in the repo.
 
 ## 6. Firebase setup and local development
 
