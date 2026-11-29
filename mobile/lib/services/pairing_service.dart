@@ -52,10 +52,10 @@ class PairingService {
       final qr = (data['qr'] as String?) ?? 'fsm://pair?code=$code';
       return CreatedPairingCode(code: code, qr: qr);
     } on FirebaseFunctionsException catch (e) {
-      throw PairingException(
-        e.code,
-        e.message ?? 'Only the home owner can create pairing codes (${e.code}).',
-      );
+      final msg = (e.code == 'not-found' || e.code == 'unimplemented')
+          ? 'Available once the home backend is deployed.'
+          : (e.message ?? 'Only the home owner can create pairing codes.');
+      throw PairingException(e.code, msg);
     }
   }
 
@@ -71,10 +71,10 @@ class PairingService {
         'contactId': contactId,
       });
     } on FirebaseFunctionsException catch (e) {
-      throw PairingException(
-        e.code,
-        e.message ?? 'Could not send test alert (${e.code}).',
-      );
+      final msg = (e.code == 'not-found' || e.code == 'unimplemented')
+          ? 'Available once the home backend is deployed.'
+          : (e.message ?? 'Could not send test alert right now.');
+      throw PairingException(e.code, msg);
     }
   }
 

@@ -9,58 +9,73 @@ class StatusPill extends StatelessWidget {
     super.key,
     required this.home,
     required this.hubStatus,
+    this.onTap,
   });
 
   final HomeDoc? home;
   final HubStatusDoc? hubStatus;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    late final Widget badge;
+
     if (home != null && home!.isPrivacyActive(now)) {
       final untilStr = formatHomeHhMm(
         home!.privacyUntil!.millisecondsSinceEpoch,
         home!.timezone,
       );
-      return _Badge(
+      badge = _Badge(
         icon: Icons.visibility_off_outlined,
-        label: 'Privacy until $untilStr',
+        label: 'Privacy $untilStr',
         fg: LookoutTheme.info,
         bg: LookoutTheme.infoBg,
+        showChevron: onTap != null,
       );
+    } else {
+      final state = hubStatus?.effectiveState(now) ?? 'offline';
+      badge = switch (state) {
+        'monitoring' => _Badge(
+            icon: Icons.shield_outlined,
+            label: 'Monitoring',
+            fg: LookoutTheme.ok,
+            bg: LookoutTheme.okBg,
+            showChevron: onTap != null,
+          ),
+        'limited' => _Badge(
+            icon: Icons.warning_amber_rounded,
+            label: 'Limited',
+            fg: LookoutTheme.warning,
+            bg: LookoutTheme.warningBg,
+            showChevron: onTap != null,
+          ),
+        'privacy' => _Badge(
+            icon: Icons.visibility_off_outlined,
+            label: 'Privacy',
+            fg: LookoutTheme.info,
+            bg: LookoutTheme.infoBg,
+            showChevron: onTap != null,
+          ),
+        _ => _Badge(
+            icon: Icons.cloud_off_outlined,
+            label: 'Hub offline',
+            fg: LookoutTheme.urgent,
+            bg: LookoutTheme.urgentBg,
+            showChevron: onTap != null,
+          ),
+      };
     }
 
-    final state = hubStatus?.effectiveState(now) ?? 'offline';
-    switch (state) {
-      case 'monitoring':
-        return const _Badge(
-          icon: Icons.shield_outlined,
-          label: 'Monitoring',
-          fg: LookoutTheme.ok,
-          bg: LookoutTheme.okBg,
-        );
-      case 'limited':
-        return const _Badge(
-          icon: Icons.warning_amber_rounded,
-          label: 'Coverage limited',
-          fg: LookoutTheme.warning,
-          bg: LookoutTheme.warningBg,
-        );
-      case 'privacy':
-        return const _Badge(
-          icon: Icons.visibility_off_outlined,
-          label: 'Privacy mode',
-          fg: LookoutTheme.info,
-          bg: LookoutTheme.infoBg,
-        );
-      default:
-        return const _Badge(
-          icon: Icons.cloud_off_outlined,
-          label: 'Hub offline',
-          fg: LookoutTheme.urgent,
-          bg: LookoutTheme.urgentBg,
-        );
-    }
+    if (onTap == null) return badge;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: badge,
+      ),
+    );
   }
 }
 
@@ -145,17 +160,19 @@ class _Badge extends StatelessWidget {
     required this.label,
     required this.fg,
     required this.bg,
+    this.showChevron = false,
   });
 
   final IconData icon;
   final String label;
   final Color fg;
   final Color bg;
+  final bool showChevron;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: EdgeInsets.fromLTRB(10, 6, showChevron ? 6 : 10, 6),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
@@ -165,7 +182,7 @@ class _Badge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 15, color: fg),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
           Flexible(
             child: Text(
               label,
@@ -177,6 +194,10 @@ class _Badge extends StatelessWidget {
               ),
             ),
           ),
+          if (showChevron) ...[
+            const SizedBox(width: 2),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: fg),
+          ],
         ],
       ),
     );

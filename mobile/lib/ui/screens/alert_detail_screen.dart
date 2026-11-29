@@ -38,6 +38,30 @@ class AlertDetailScreen extends StatefulWidget {
 
 class _AlertDetailScreenState extends State<AlertDetailScreen> {
   Future<Uint8List?>? _imageFuture;
+  Stream<AlertDoc?>? _alertStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _initStream();
+  }
+
+  @override
+  void didUpdateWidget(covariant AlertDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.home.id != widget.home.id ||
+        oldWidget.alertId != widget.alertId ||
+        oldWidget.demoController != widget.demoController) {
+      _imageFuture = null;
+      _initStream();
+    }
+  }
+
+  void _initStream() {
+    _alertStream = widget.demoController == null
+        ? widget.repo.watchAlert(widget.home.id, widget.alertId)
+        : null;
+  }
 
   void _maybeLoadImage(AlertDoc alert) {
     if (_imageFuture != null) return;
@@ -66,7 +90,7 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
     }
 
     return StreamBuilder<AlertDoc?>(
-      stream: widget.repo.watchAlert(widget.home.id, widget.alertId),
+      stream: _alertStream,
       initialData: widget.initialAlert,
       builder: (context, snapshot) {
         final alert = snapshot.data;

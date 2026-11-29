@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import '../ai/ai_telemetry.dart';
 import '../config/constants.dart';
 import '../models/timeline.dart';
 
@@ -43,10 +44,13 @@ abstract class HybridAiPort {
 }
 
 class MethodChannelHybridAiBridge implements HybridAiPort {
-  MethodChannelHybridAiBridge({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(AppConstants.hybridAiChannel);
+  MethodChannelHybridAiBridge({
+    MethodChannel? channel,
+    this.telemetry,
+  }) : _channel = channel ?? const MethodChannel(AppConstants.hybridAiChannel);
 
   final MethodChannel _channel;
+  final AiTelemetryStore? telemetry;
 
   @override
   Future<AiAvailability> checkAvailability() async {
@@ -111,7 +115,7 @@ class MethodChannelHybridAiBridge implements HybridAiPort {
         );
       }
       final rawTimes = raw['noteTimes'];
-      return HybridBridgeResult(
+      final res = HybridBridgeResult(
         ok: (raw['ok'] as bool?) ?? false,
         answer: (raw['answer'] as String?) ?? '',
         noteTimes: rawTimes is List
@@ -125,6 +129,14 @@ class MethodChannelHybridAiBridge implements HybridAiPort {
         escalationReason: raw['escalationReason'] as String?,
         error: raw['error'] as String?,
       );
+      telemetry?.record(
+        task: 'ask',
+        source: res.ok ? res.source : 'blocked',
+        latencyMs: res.latencyMs,
+        modelName: res.modelName,
+        escalationReason: res.escalationReason,
+      );
+      return res;
     } catch (e) {
       stopwatch.stop();
       return HybridBridgeResult(
@@ -171,7 +183,7 @@ class MethodChannelHybridAiBridge implements HybridAiPort {
           error: 'Empty native bridge response',
         );
       }
-      return RuleCompileBridgeResult(
+      final res = RuleCompileBridgeResult(
         ok: (raw['ok'] as bool?) ?? false,
         rawJson: (raw['rawJson'] as String?) ?? '',
         source: (raw['source'] as String?) ?? 'on_device',
@@ -181,6 +193,14 @@ class MethodChannelHybridAiBridge implements HybridAiPort {
         escalationReason: raw['escalationReason'] as String?,
         error: raw['error'] as String?,
       );
+      telemetry?.record(
+        task: 'rule_compile',
+        source: res.ok ? res.source : 'blocked',
+        latencyMs: res.latencyMs,
+        modelName: res.modelName,
+        escalationReason: res.escalationReason,
+      );
+      return res;
     } catch (e) {
       stopwatch.stop();
       return RuleCompileBridgeResult(

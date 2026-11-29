@@ -3,16 +3,20 @@ import '../models/alert.dart';
 import '../models/home.dart';
 import '../models/timeline.dart';
 
-/// Rich interactive local demo state ("Mum's Flat") so the user experiences the
-/// full 4-tab caregiver app immediately without hitting an empty sign-in gate,
-/// while still running REAL on-device Apple Foundation Models / Gemini Nano 4
-/// and Firebase AI Logic cloud fallback.
+/// Coherent interactive sample home ("Mum's Flat") for exploring Lookout
+/// before pairing with a live Home Hub. Uses a dynamic fresh heartbeat so the
+/// sample Hub never flips offline after 2 minutes (P0-5), and chronologically
+/// consistent timestamps across notes and alerts (P1).
 class DemoHomeController extends ChangeNotifier {
   DemoHomeController() {
     final now = DateTime.now();
     final dayStart = DateTime(now.year, now.month, now.day);
-    int at(int hour, int minute) =>
+    final yesterdayStart = dayStart.subtract(const Duration(days: 1));
+    int todayAt(int hour, int minute) =>
         dayStart.add(Duration(hours: hour, minutes: minute)).millisecondsSinceEpoch;
+    int yesterdayAt(int hour, int minute) => yesterdayStart
+        .add(Duration(hours: hour, minutes: minute))
+        .millisecondsSinceEpoch;
 
     _home = HomeDoc(
       id: 'preview_mums_flat',
@@ -34,17 +38,6 @@ class DemoHomeController extends ChangeNotifier {
       ],
     );
 
-    _hubStatus = HubStatusDoc(
-      lastBeatAt: now.subtract(const Duration(seconds: 12)),
-      hubId: 'hub_living_room',
-      state: 'monitoring',
-      camera: 'ok',
-      aiText: 'ready',
-      aiImage: 'ready',
-      fps: 15,
-      version: '1.0.0',
-    );
-
     _alerts = [
       AlertDoc(
         id: 'demo_fall_1',
@@ -54,8 +47,8 @@ class DemoHomeController extends ChangeNotifier {
         title: 'Possible fall in the kitchen',
         contextLine: 'On the floor beside the table, low posture held 3.4 s',
         zone: 'kitchen',
-        detectedAtMs: at(14, 2),
-        serverAt: DateTime.fromMillisecondsSinceEpoch(at(14, 2) + 3000),
+        detectedAtMs: todayAt(17, 48),
+        serverAt: DateTime.fromMillisecondsSinceEpoch(todayAt(17, 48) + 3000),
         decision: 'confirmed_in_cloud',
         hasImage: false,
         escalationLevel: 0,
@@ -65,7 +58,7 @@ class DemoHomeController extends ChangeNotifier {
             route: 'pose_only',
             result: 'fast drop + low 3.4 s',
             latencyMs: 12,
-            atMs: at(14, 2),
+            atMs: todayAt(17, 48),
           ),
           RouteStep(
             task: 'fall_check',
@@ -73,7 +66,7 @@ class DemoHomeController extends ChangeNotifier {
             reason: 'unclear',
             result: 'unclear (partial table occlusion)',
             latencyMs: 840,
-            atMs: at(14, 2) + 900,
+            atMs: todayAt(17, 48) + 900,
           ),
           RouteStep(
             task: 'fall_check',
@@ -82,7 +75,7 @@ class DemoHomeController extends ChangeNotifier {
             result: 'fallen (single 41 KB frame)',
             latencyMs: 1180,
             imageBytes: 41984,
-            atMs: at(14, 2) + 2100,
+            atMs: todayAt(17, 48) + 2100,
           ),
         ],
       ),
@@ -91,16 +84,16 @@ class DemoHomeController extends ChangeNotifier {
         type: 'absence',
         severity: 'check_in',
         status: 'auto_resolved',
-        title: 'Not seen for 47 min',
-        contextLine: 'Last seen near the hallway at 16:20 · Returned at 16:55',
+        title: 'Not seen for 45 min',
+        contextLine: 'Last seen near the hallway at 16:05 · Returned at 16:52',
         zone: 'hallway',
-        detectedAtMs: at(16, 48),
-        serverAt: DateTime.fromMillisecondsSinceEpoch(at(16, 48) + 1000),
+        detectedAtMs: todayAt(16, 50),
+        serverAt: DateTime.fromMillisecondsSinceEpoch(todayAt(16, 50) + 1000),
         decision: 'pose_only',
         hasImage: false,
         escalationLevel: 0,
-        resolvedAtMs: at(16, 55),
-        resolvedReason: 'Returned to living room at 16:55',
+        resolvedAtMs: todayAt(16, 52),
+        resolvedReason: 'Returned to living room at 16:52',
       ),
       AlertDoc(
         id: 'demo_rule_3',
@@ -110,23 +103,24 @@ class DemoHomeController extends ChangeNotifier {
         title: 'Doorway entry after 22:00',
         contextLine: 'Someone entered the doorway holding a cardboard box',
         zone: 'doorway',
-        detectedAtMs: at(11, 18),
-        serverAt: DateTime.fromMillisecondsSinceEpoch(at(11, 18) + 1500),
+        detectedAtMs: yesterdayAt(22, 18),
+        serverAt:
+            DateTime.fromMillisecondsSinceEpoch(yesterdayAt(22, 18) + 1500),
         decision: 'confirmed_on_device',
         hasImage: false,
         escalationLevel: 0,
         ackBy: 'priya_uid',
         ackByName: 'Priya',
-        ackAt: DateTime.fromMillisecondsSinceEpoch(at(11, 20)),
+        ackAt: DateTime.fromMillisecondsSinceEpoch(yesterdayAt(22, 20)),
         ackOutcome: 'false_alarm',
-        ackNote: 'Grocery delivery at the front door.',
+        ackNote: 'Late grocery delivery at the front door.',
         routeSteps: [
           RouteStep(
             task: 'visual_rule',
             route: 'on_device',
             result: 'yes · holding a brown delivery box',
             latencyMs: 690,
-            atMs: at(11, 18) + 700,
+            atMs: yesterdayAt(22, 18) + 700,
           ),
         ],
       ),
@@ -135,8 +129,8 @@ class DemoHomeController extends ChangeNotifier {
     _notes = [
       NoteDoc(
         id: 'n6',
-        detectedAtMs: at(17, 5),
-        untilAtMs: at(17, 45),
+        detectedAtMs: todayAt(17, 5),
+        untilAtMs: todayAt(17, 45),
         activity: 'sitting on the sofa, watching TV',
         posture: 'sitting',
         zone: 'sofa',
@@ -148,20 +142,20 @@ class DemoHomeController extends ChangeNotifier {
       ),
       NoteDoc(
         id: 'n5',
-        detectedAtMs: at(16, 20),
-        untilAtMs: at(16, 55),
+        detectedAtMs: todayAt(16, 5),
+        untilAtMs: todayAt(16, 52),
         activity: 'no one in view (last seen near hallway)',
         posture: 'unclear',
         zone: 'hallway',
         concern: 'low',
-        summary: 'No one visible in the monitored rooms for 35 minutes.',
+        summary: 'No one visible in monitored rooms for 47 minutes.',
         source: 'pose_only',
         simulated: true,
       ),
       NoteDoc(
         id: 'n4',
-        detectedAtMs: at(14, 10),
-        untilAtMs: at(15, 0),
+        detectedAtMs: todayAt(14, 10),
+        untilAtMs: todayAt(15, 0),
         activity: 'resting on the bed',
         posture: 'lying',
         zone: 'bed',
@@ -173,8 +167,8 @@ class DemoHomeController extends ChangeNotifier {
       ),
       NoteDoc(
         id: 'n3',
-        detectedAtMs: at(12, 35),
-        untilAtMs: at(12, 58),
+        detectedAtMs: todayAt(12, 35),
+        untilAtMs: todayAt(12, 58),
         activity: 'eating lunch at the table',
         posture: 'sitting',
         zone: 'kitchen',
@@ -186,8 +180,8 @@ class DemoHomeController extends ChangeNotifier {
       ),
       NoteDoc(
         id: 'n2',
-        detectedAtMs: at(9, 15),
-        untilAtMs: at(10, 40),
+        detectedAtMs: todayAt(9, 15),
+        untilAtMs: todayAt(10, 40),
         activity: 'sitting, reading the newspaper',
         posture: 'sitting',
         zone: 'sofa',
@@ -199,8 +193,8 @@ class DemoHomeController extends ChangeNotifier {
       ),
       NoteDoc(
         id: 'n1',
-        detectedAtMs: at(8, 10),
-        untilAtMs: at(8, 35),
+        detectedAtMs: todayAt(8, 10),
+        untilAtMs: todayAt(8, 35),
         activity: 'making tea and toast',
         posture: 'standing',
         zone: 'kitchen',
@@ -215,19 +209,19 @@ class DemoHomeController extends ChangeNotifier {
     _rollups = [
       RollupDoc(
         id: 'r08',
-        hourStartMs: at(8, 0),
+        hourStartMs: todayAt(8, 0),
         text: 'Up at 08:10, made tea and toast in the kitchen.',
         source: 'on_device',
       ),
       RollupDoc(
         id: 'r12',
-        hourStartMs: at(12, 0),
+        hourStartMs: todayAt(12, 0),
         text: 'Had lunch at the kitchen table from 12:35 to 12:58.',
         source: 'on_device',
       ),
       RollupDoc(
         id: 'r14',
-        hourStartMs: at(14, 0),
+        hourStartMs: todayAt(14, 0),
         text: 'Rested on the bed from 14:10 to 15:00.',
         source: 'on_device',
       ),
@@ -269,7 +263,6 @@ class DemoHomeController extends ChangeNotifier {
   }
 
   late HomeDoc _home;
-  late HubStatusDoc _hubStatus;
   late List<AlertDoc> _alerts;
   late List<NoteDoc> _notes;
   late List<RollupDoc> _rollups;
@@ -277,7 +270,19 @@ class DemoHomeController extends ChangeNotifier {
   late List<ContactDoc> _contacts;
 
   HomeDoc get home => _home;
-  HubStatusDoc get hubStatus => _hubStatus;
+
+  /// Fresh heartbeat so sample Hub never flips offline after 2 minutes (P0-5).
+  HubStatusDoc get hubStatus => HubStatusDoc(
+        lastBeatAt: DateTime.now().subtract(const Duration(seconds: 8)),
+        hubId: 'hub_living_room',
+        state: _home.isPrivacyActive() ? 'privacy' : 'monitoring',
+        camera: _home.isPrivacyActive() ? 'paused' : 'ok',
+        aiText: 'ready',
+        aiImage: 'ready',
+        fps: 15,
+        version: '1.0.0',
+      );
+
   List<AlertDoc> get alerts => List.unmodifiable(_alerts);
   List<NoteDoc> get notes => List.unmodifiable(_notes);
   List<RollupDoc> get rollups => List.unmodifiable(_rollups);
@@ -319,9 +324,7 @@ class DemoHomeController extends ChangeNotifier {
     String? note,
   }) {
     final idx = _alerts.indexWhere((a) => a.id == alertId);
-    if (idx < 0) {
-      throw StateError('Alert not found.');
-    }
+    if (idx < 0) throw StateError('Alert not found.');
     final existing = _alerts[idx];
     final now = DateTime.now();
 

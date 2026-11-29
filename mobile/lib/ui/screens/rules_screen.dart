@@ -1,72 +1,49 @@
 import 'package:flutter/material.dart';
 import '../../models/home.dart';
 import '../../models/timeline.dart';
+import '../../rules/local_rules_store.dart';
 import '../../rules/rule_compiler.dart';
 import '../theme.dart';
 import '../widgets/shared_widgets.dart';
 import 'rule_composer_screen.dart';
 
-class _LocalCustomRule {
-  _LocalCustomRule({
-    required this.id,
-    required this.compiled,
-    required this.urgent,
-    required this.cooldownMin,
-  });
-
-  final String id;
-  final CompiledRuleResult compiled;
-  final bool urgent;
-  final int cooldownMin;
-  bool active = true;
-}
-
-class RulesScreen extends StatefulWidget {
+/// "Watching" tab: Built-in always-on protections + synced Hub rules + persisted
+/// on-device rule drafts (SharedPreferences via LocalRulesStore).
+class RulesScreen extends StatelessWidget {
   const RulesScreen({
     super.key,
     required this.compiler,
+    required this.localRulesStore,
     this.home,
     this.syncedRules = const [],
     this.standalonePreview = false,
+    this.onCreateRuleTap,
   });
 
   final RuleCompiler compiler;
+  final LocalRulesStore localRulesStore;
   final HomeDoc? home;
   final List<RuleDoc> syncedRules;
   final bool standalonePreview;
+  final VoidCallback? onCreateRuleTap;
 
-  @override
-  State<RulesScreen> createState() => _RulesScreenState();
-}
-
-class _RulesScreenState extends State<RulesScreen> {
-  final List<_LocalCustomRule> _localRules = [];
-
-  List<String> get _zones => zoneNamesFromHome(widget.home);
-
-  Future<void> _openComposer({String? initialText}) async {
+  Future<void> _openStandaloneComposer(BuildContext context) async {
     await Navigator.of(context).push<CompiledRuleResult>(
       MaterialPageRoute(
         builder: (_) => RuleComposerScreen(
-          compiler: widget.compiler,
-          availableZones: _zones,
-          initialText: initialText,
-          onActivate: (compiled, urgent, cooldownMin) {
-            setState(() {
-              _localRules.insert(
-                0,
-                _LocalCustomRule(
-                  id: 'local_${DateTime.now().millisecondsSinceEpoch}',
-                  compiled: compiled,
-                  urgent: urgent,
-                  cooldownMin: cooldownMin,
-                ),
-              );
-            });
+          compiler: compiler,
+          availableZones: zoneNamesFromHome(home),
+          onSaveDraft: (compiled, urgent, cooldownMin) async {
+            await localRulesStore.addRule(
+              compiled: compiled,
+              urgent: urgent,
+              cooldownMin: cooldownMin,
+            );
+            if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  'Rule activated (${compiled.source == "on_device" ? "compiled on this phone" : "compiled in cloud"}).',
+                  'Rule draft saved on this phone (${compiled.source == "on_device" ? "compiled on-device" : "compiled in cloud"}).',
                 ),
               ),
             );
@@ -78,42 +55,48 @@ class _RulesScreenState extends State<RulesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final totalCustom = widget.syncedRules.length + _localRules.length;
+    final handleCreate =
+        onCreateRuleTap ?? () => _openStandaloneComposer(context);
 
-    final body = ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
-      children: [
-        // Hero Banner Card
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [LookoutTheme.primaryDark, LookoutTheme.primary],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    final body = ListenableBuilder(
+      listenable: localRulesStore,
+      builder: (context, _) {
+        final drafts = localRulesStore.rules;
+        final totalCustom = syncedRules.length + drafts.length;
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+          children: [
+            // Hero Summary Card
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [LookoutTheme.primaryDark, LookoutTheme.primaryDeep],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: LookoutTheme.softShadow,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.16),
+                      color: Colors.white.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.memory_rounded,
-                            size: 14, color: Colors.white),
+                        Icon(Icons.shield_outlined,
+                            size: 13, color: Colors.white),
                         SizedBox(width: 6),
                         Text(
-                          'On-device rule compiler',
+                          'Privacy-first · Zone & movement rules only',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 12,
@@ -123,274 +106,265 @@ class _RulesScreenState extends State<RulesScreen> {
                       ],
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'What Lookout watches for',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '3 built-in safety rules always on · $totalCustom custom ${totalCustom == 1 ? "rule" : "rules"}',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.88),
-                  fontSize: 13.5,
-                ),
-              ),
-              const SizedBox(height: 14),
-              FilledButton.icon(
-                onPressed: () => _openComposer(),
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: LookoutTheme.primaryDark,
-                ),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Create Plain-English Alert Rule'),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        // Always-On Built-In Protections
-        const Text(
-          'Always-On Safety Protections',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: LookoutTheme.ink,
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Card(
-          child: Column(
-            children: [
-              _BuiltInRuleTile(
-                icon: Icons.personal_injury_outlined,
-                title: 'Possible fall',
-                subtitle: 'Always active · Instant movement detection + 2 min backstop',
-              ),
-              Divider(height: 1, indent: 56),
-              _BuiltInRuleTile(
-                icon: Icons.front_hand_outlined,
-                title: 'Help gesture',
-                subtitle: 'Always active · Both wrists raised above shoulders for 3 s',
-              ),
-              Divider(height: 1, indent: 56),
-              _BuiltInRuleTile(
-                icon: Icons.wifi_off_rounded,
-                title: 'Home Hub offline',
-                subtitle: 'Always active · Alerts after 2 min without heartbeat',
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 22),
-
-        // Custom Rules Section
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Your Custom Rules',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: LookoutTheme.ink,
-                ),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: () => _openComposer(),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-
-        if (_localRules.isEmpty && widget.syncedRules.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.auto_awesome_outlined,
-                    size: 32,
-                    color: LookoutTheme.primary,
-                  ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   const Text(
-                    'No custom rules yet',
+                    'What Lookout watches for',
                     style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Describe a routine or doorway check in plain English — no setup menus or YAML.',
-                    textAlign: TextAlign.center,
+                  Text(
+                    '3 always-on protections · $totalCustom custom ${totalCustom == 1 ? "rule" : "rules"}',
                     style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
                       fontSize: 13.5,
-                      color: LookoutTheme.muted,
-                      height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      ActionChip(
-                        label: const Text('Doorway 10pm–6am'),
-                        onPressed: () => _openComposer(
-                          initialText:
-                              'Alert me when someone enters the doorway between 10 pm and 6 am',
-                        ),
-                      ),
-                      ActionChip(
-                        label: const Text('Not seen for 2h'),
-                        onPressed: () => _openComposer(
-                          initialText:
-                              'Alert if nobody is seen for 2 hours between 7 am and 10 pm',
-                        ),
-                      ),
-                    ],
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: handleCreate,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: LookoutTheme.primaryDark,
+                      minimumSize: const Size(double.infinity, 46),
+                    ),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                    label: const Text('Create a Plain-English Rule'),
                   ),
                 ],
               ),
             ),
-          )
-        else ...[
-          for (final r in _localRules)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
+
+            const SizedBox(height: 20),
+
+            // Always-On Built-In Protections
+            const Text(
+              'Always-On Safety Protections',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: LookoutTheme.ink,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Card(
+              child: Column(
+                children: [
+                  _BuiltInRuleTile(
+                    icon: Icons.personal_injury_outlined,
+                    title: 'Possible fall',
+                    subtitle:
+                        'Always active · Instant movement detection + 2 min backstop',
+                  ),
+                  Divider(height: 1, indent: 56),
+                  _BuiltInRuleTile(
+                    icon: Icons.front_hand_outlined,
+                    title: 'Help gesture',
+                    subtitle:
+                        'Always active · Both wrists raised above shoulders for 3 s',
+                  ),
+                  Divider(height: 1, indent: 56),
+                  _BuiltInRuleTile(
+                    icon: Icons.wifi_off_rounded,
+                    title: 'Home Hub offline',
+                    subtitle:
+                        'Always active · Alerts after 2 min without heartbeat',
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            // Custom Rules Section
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Your Custom Rules',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: LookoutTheme.ink,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: handleCreate,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('New rule'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+
+            if (drafts.isEmpty && syncedRules.isEmpty)
+              Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(20),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              r.compiled.humanSummary,
-                              style: TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                                color: r.active
-                                    ? LookoutTheme.ink
-                                    : LookoutTheme.muted,
-                              ),
-                            ),
-                          ),
-                          Switch.adaptive(
-                            value: r.active,
-                            onChanged: (v) => setState(() => r.active = v),
-                          ),
-                        ],
+                      const Icon(
+                        Icons.chat_outlined,
+                        size: 30,
+                        color: LookoutTheme.primary,
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          if (r.compiled.clauses.isNotEmpty) ...[
-                            _SmallTag(
-                              icon: Icons.place_outlined,
-                              text: r.compiled.clauses.first.zoneName ??
-                                  'Any zone',
-                            ),
-                            _SmallTag(
-                              icon: Icons.schedule_rounded,
-                              text: r.compiled.clauses.first.schedule
-                                  .displayLabel,
-                            ),
-                          ],
-                          RouteBadge(
-                            source: r.compiled.source,
-                            labelOverride: r.compiled.source == 'on_device'
-                                ? 'On-device'
-                                : 'Cloud',
-                            latencyMs: r.compiled.latencyMs,
-                          ),
-                          if (r.urgent)
-                            const _SmallTag(
-                              icon: Icons.priority_high_rounded,
-                              text: 'Urgent',
-                            ),
-                        ],
+                      const SizedBox(height: 10),
+                      const Text(
+                        'No custom rules yet',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Saved on device · Syncs when rule writes are enabled',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: LookoutTheme.muted,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete rule',
-                            icon: const Icon(Icons.delete_outline_rounded,
-                                size: 20, color: LookoutTheme.muted),
-                            onPressed: () =>
-                                setState(() => _localRules.remove(r)),
-                          ),
-                        ],
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Chat with Lookout in plain English to create doorway, room, or absence alerts.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: LookoutTheme.muted,
+                          height: 1.4,
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ),
-          for (final synced in widget.syncedRules)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Card(
-                child: ListTile(
-                  title: Text(
-                    synced.humanSummary,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    'Synced from home · ${synced.state} · ${synced.cooldownMin}m cooldown',
-                  ),
-                  trailing: Icon(
-                    synced.state == 'active'
-                        ? Icons.check_circle_rounded
-                        : Icons.pause_circle_outline_rounded,
-                    color: synced.state == 'active'
-                        ? LookoutTheme.ok
-                        : LookoutTheme.muted,
+              )
+            else ...[
+              for (final r in drafts)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  r.compiled.humanSummary,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: r.active
+                                        ? LookoutTheme.ink
+                                        : LookoutTheme.muted,
+                                  ),
+                                ),
+                              ),
+                              Switch.adaptive(
+                                value: r.active,
+                                onChanged: (v) =>
+                                    localRulesStore.toggleRule(r.id, v),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              if (r.compiled.clauses.isNotEmpty) ...[
+                                _SmallTag(
+                                  icon: Icons.sensors_rounded,
+                                  text: r
+                                      .compiled.clauses.first.eventDisplayLabel,
+                                ),
+                                _SmallTag(
+                                  icon: Icons.place_outlined,
+                                  text: r.compiled.clauses.first.zoneName ??
+                                      'Any zone',
+                                ),
+                                _SmallTag(
+                                  icon: Icons.schedule_rounded,
+                                  text: r.compiled.clauses.first.schedule
+                                      .displayLabel,
+                                ),
+                              ],
+                              RouteBadge(
+                                source: r.compiled.source,
+                                labelOverride: r.compiled.source == 'on_device'
+                                    ? 'On-device'
+                                    : 'Cloud',
+                                latencyMs: r.compiled.latencyMs,
+                              ),
+                              if (r.urgent)
+                                const _SmallTag(
+                                  icon: Icons.priority_high_rounded,
+                                  text: 'Urgent',
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Saved on this phone · Draft (not yet sent to Hub)',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: LookoutTheme.muted,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete rule draft',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 20,
+                                  color: LookoutTheme.muted,
+                                ),
+                                onPressed: () =>
+                                    localRulesStore.deleteRule(r.id),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-        ],
-        const SizedBox(height: 12),
-        const DisclaimerFooter(),
-      ],
+              for (final synced in syncedRules)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Card(
+                    child: ListTile(
+                      title: Text(
+                        synced.humanSummary,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Active on Home Hub · ${synced.state} · ${synced.cooldownMin}m cooldown',
+                      ),
+                      trailing: Icon(
+                        synced.state == 'active'
+                            ? Icons.check_circle_rounded
+                            : Icons.pause_circle_outline_rounded,
+                        color: synced.state == 'active'
+                            ? LookoutTheme.ok
+                            : LookoutTheme.muted,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 12),
+            const DisclaimerFooter(),
+          ],
+        );
+      },
     );
 
-    if (widget.standalonePreview) {
+    if (standalonePreview) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Alert Rules')),
+        appBar: AppBar(title: const Text('Watching')),
         body: body,
       );
     }
@@ -431,8 +405,11 @@ class _BuiltInRuleTile extends StatelessWidget {
       ),
       trailing: const Tooltip(
         message: 'Built-in safety protection (always active)',
-        child: Icon(Icons.lock_outline_rounded,
-            size: 18, color: LookoutTheme.muted),
+        child: Icon(
+          Icons.lock_outline_rounded,
+          size: 18,
+          color: LookoutTheme.muted,
+        ),
       ),
     );
   }

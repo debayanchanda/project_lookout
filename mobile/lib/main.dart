@@ -3,11 +3,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'ai/ai_telemetry.dart';
 import 'ai/time_parse.dart';
 import 'config/constants.dart';
 import 'config/remote_config.dart';
 import 'demo/demo_home_data.dart';
 import 'models/home.dart';
+import 'rules/local_rules_store.dart';
 import 'rules/rule_compiler.dart';
 import 'services/auth_service.dart';
 import 'services/firestore_repo.dart';
@@ -43,16 +45,26 @@ Future<void> main() async {
   }
 
   final config = await AppConfig.load();
-  runApp(LookoutApp(config: config));
+  final localRulesStore = LocalRulesStore();
+  await localRulesStore.load();
+
+  runApp(
+    LookoutApp(
+      config: config,
+      localRulesStore: localRulesStore,
+    ),
+  );
 }
 
 class LookoutApp extends StatefulWidget {
   const LookoutApp({
     super.key,
     required this.config,
+    required this.localRulesStore,
   });
 
   final AppConfig config;
+  final LocalRulesStore localRulesStore;
 
   @override
   State<LookoutApp> createState() => _LookoutAppState();
@@ -63,7 +75,8 @@ class _LookoutAppState extends State<LookoutApp> {
   final _pairingService = PairingService();
   final _repo = FirestoreRepo();
   final _storage = AlertStorageService();
-  final _bridge = MethodChannelHybridAiBridge();
+  final _telemetry = AiTelemetryStore();
+  late final _bridge = MethodChannelHybridAiBridge(telemetry: _telemetry);
   final _demoController = DemoHomeController();
   late final PushService _pushService = PushService(repo: _repo);
 
@@ -72,6 +85,7 @@ class _LookoutAppState extends State<LookoutApp> {
   @override
   void dispose() {
     _demoController.dispose();
+    _telemetry.dispose();
     super.dispose();
   }
 
@@ -94,6 +108,7 @@ class _LookoutAppState extends State<LookoutApp> {
             bridge: _bridge,
             cloudModel: widget.config.cloudFastModel,
           ),
+          localRulesStore: widget.localRulesStore,
           standalonePreview: true,
         ),
       ),
@@ -140,7 +155,7 @@ class _LookoutAppState extends State<LookoutApp> {
               final user = authSnap.data;
 
               // Signed in -> check for real provisioned homes; fall back to
-              // interactive Preview Shell so user always gets the full 4-tab app.
+              // interactive Preview Shell so user always gets the full 3-tab app.
               if (user != null) {
                 return StreamBuilder<UserDoc?>(
                   stream: _repo.watchUser(user.uid),
@@ -164,6 +179,8 @@ class _LookoutAppState extends State<LookoutApp> {
                         repo: _repo,
                         storage: _storage,
                         bridge: _bridge,
+                        telemetry: _telemetry,
+                        localRulesStore: widget.localRulesStore,
                         pairingService: _pairingService,
                         pushService: _pushService,
                         authService: _authService,
@@ -181,6 +198,8 @@ class _LookoutAppState extends State<LookoutApp> {
                       repo: _repo,
                       storage: _storage,
                       bridge: _bridge,
+                      telemetry: _telemetry,
+                      localRulesStore: widget.localRulesStore,
                       pairingService: _pairingService,
                       pushService: _pushService,
                       authService: _authService,
@@ -192,8 +211,8 @@ class _LookoutAppState extends State<LookoutApp> {
                 );
               }
 
-              // Not signed in yet -> launch straight into the rich 4-tab
-              // interactive Preview Shell ("Mum's Flat") with real on-device AI.
+              // Not signed in yet -> launch straight into the 3-tab interactive
+              // Preview Shell ("Mum's Flat") with real on-device AI.
               return HomeShell(
                 key: const ValueKey('preview_guest'),
                 homeId: _demoController.home.id,
@@ -203,6 +222,8 @@ class _LookoutAppState extends State<LookoutApp> {
                 repo: _repo,
                 storage: _storage,
                 bridge: _bridge,
+                telemetry: _telemetry,
+                localRulesStore: widget.localRulesStore,
                 pairingService: _pairingService,
                 pushService: _pushService,
                 authService: _authService,

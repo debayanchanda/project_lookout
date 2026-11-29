@@ -4,7 +4,7 @@ import 'package:lookout_mobile/rules/rule_compiler.dart';
 void main() {
   const zones = ['doorway', 'kitchen', 'sofa', 'bed', 'hallway'];
 
-  group('RuleCompiler deterministic validation (§9.2)', () {
+  group('RuleCompiler deterministic validation (§9.2 & §14.3)', () {
     test('accepts valid overnight doorway schedule and marks wrapsMidnight', () {
       final res = RuleCompiler.validateCompiledRule(
         parsed: {
@@ -85,7 +85,7 @@ void main() {
       expect(res.ambiguities.join(' ').toLowerCase(), contains('night'));
     });
 
-    test('rejects medication and identity requests deterministically', () {
+    test('rejects identity and medication requests deterministically', () {
       final res = RuleCompiler.validateCompiledRule(
         parsed: {
           'clauses': [
@@ -93,14 +93,14 @@ void main() {
               'event_type': 'person_present',
               'zone_name': 'kitchen',
               'schedule': {'all_day': true},
-              'visual_question': 'Did Mum take her pills?',
+              'visual_question': 'Is it Mum taking pills?',
             }
           ],
           'ambiguities': <String>[],
           'unsupported': <String>[],
-          'human_summary': 'Check pills',
+          'human_summary': 'Check Mum pills',
         },
-        originalText: 'Let me know if Mum took her pills',
+        originalText: 'Let me know if it is Mum taking her pills',
         availableZones: zones,
         source: 'on_device',
         latencyMs: 280,

@@ -55,20 +55,21 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
 
     private fun handleCheckAvailability(result: MethodChannel.Result) {
         scope.launch {
-            val status = withContext(Dispatchers.IO) {
+            val (status, reason) = withContext(Dispatchers.IO) {
                 try {
-                    // Verify firebase-ai-ondevice + AICore runtime presence.
+                    // Class presence only confirms the SDK is bundled; actual Gemini Nano
+                    // readiness is verified when AICore/ML Kit completes model download.
                     Class.forName("com.google.firebase.ai.ondevice.FirebaseAIOnDevice")
-                    "ready"
+                    "downloading" to "Gemini Nano requires AICore model verification on a supported Android device"
                 } catch (_: Throwable) {
-                    "unavailable"
+                    "unavailable" to "On-device AI SDK unavailable on this device"
                 }
             }
             result.success(
                 mapOf(
                     "platform" to "android",
                     "onDeviceStatus" to status,
-                    "reason" to if (status == "ready") "Gemini Nano via Firebase AI Logic" else "On-device AI unavailable on this device",
+                    "reason" to reason,
                     "maxTokens" to 3000
                 )
             )

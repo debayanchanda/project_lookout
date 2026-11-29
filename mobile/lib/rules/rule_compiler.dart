@@ -1,6 +1,5 @@
 import 'dart:convert';
 import '../models/home.dart';
-import '../models/timeline.dart';
 import '../services/hybrid_ai_bridge.dart';
 
 class RuleScheduleDraft {
@@ -35,7 +34,9 @@ class RuleScheduleDraft {
     final set = days.map((d) => d.toLowerCase()).toSet();
     if (set.length == 5 && set.containsAll(weekdays)) return 'Weekdays';
     if (set.length == 2 && set.containsAll(weekend)) return 'Weekends';
-    return days.map((d) => d.substring(0, 1).toUpperCase() + d.substring(1)).join(', ');
+    return days
+        .map((d) => d.substring(0, 1).toUpperCase() + d.substring(1))
+        .join(', ');
   }
 
   Map<String, dynamic> toMap() => {
@@ -146,19 +147,46 @@ class CompiledRuleResult {
       ambiguities.isEmpty &&
       unsupported.isEmpty;
 
-  String get state {
-    if (error != null) return 'error';
-    if (unsupported.isNotEmpty && clauses.isEmpty) return 'draft';
-    if (ambiguities.isNotEmpty) return 'needs_clarification';
-    return 'active';
-  }
-
   Map<String, dynamic> toSchemaJson() => {
         'clauses': clauses.map((c) => c.toMap()).toList(),
         'ambiguities': ambiguities,
         'unsupported': unsupported,
         'human_summary': humanSummary,
       };
+
+  Map<String, dynamic> toStorageMap() => {
+        'originalText': originalText,
+        'clauses': clauses.map((c) => c.toMap()).toList(),
+        'ambiguities': ambiguities,
+        'unsupported': unsupported,
+        'humanSummary': humanSummary,
+        'source': source,
+        'latencyMs': latencyMs,
+        'modelName': modelName,
+      };
+
+  factory CompiledRuleResult.fromStorageMap(Map<String, dynamic> map) {
+    final rawClauses = map['clauses'] is List
+        ? (map['clauses'] as List)
+            .whereType<Map>()
+            .map((m) => RuleClauseDraft.fromMap(Map<String, dynamic>.from(m)))
+            .toList()
+        : const <RuleClauseDraft>[];
+    return CompiledRuleResult(
+      originalText: (map['originalText'] as String?) ?? '',
+      clauses: rawClauses,
+      ambiguities: (map['ambiguities'] is List)
+          ? (map['ambiguities'] as List).whereType<String>().toList()
+          : const [],
+      unsupported: (map['unsupported'] is List)
+          ? (map['unsupported'] as List).whereType<String>().toList()
+          : const [],
+      humanSummary: (map['humanSummary'] as String?) ?? '',
+      source: (map['source'] as String?) ?? 'on_device',
+      latencyMs: (map['latencyMs'] as num?)?.toInt() ?? 0,
+      modelName: map['modelName'] as String?,
+    );
+  }
 }
 
 class RuleCompiler {
@@ -195,9 +223,9 @@ class RuleCompiler {
       'for a privacy-first home camera assistant.\n'
       'Allowed event_type values: person_present, zone_entry, zone_exit, possible_fall, help_gesture, absence, still_too_long.\n'
       'Rules:\n'
-      '1. Use ONLY zone names from the provided home zones list (or null if unspecified).\n'
-      '2. If a time window is vague (like "at night", "late", "in the morning") without exact hours, add a clear question to ambiguities.\n'
-      '3. If the user asks to identify a specific person (e.g. "Mum", "a stranger"), check medication/pills, listen for audio/shouting, or diagnose health/emotions, do NOT invent a clause for it — explain why in unsupported.\n'
+      '1. Use ONLY zone names from Available home zones (or null if unspecified).\n'
+      '2. If a time window is vague (like "at night", "late", "in the morning") without exact hours, add a friendly question to ambiguities.\n'
+      '3. Lookout does NOT identify specific individuals, verify medication/pills, listen for audio/shouting, or diagnose health/emotions. Do NOT invent a clause for those — explain why in unsupported.\n'
       '4. For absence or still_too_long, include duration_min (5..720) if stated, otherwise ask in ambiguities.\n'
       '5. If the request checks a visible object/action (e.g. "holding a box"), put a concise yes/no question in visual_question.\n'
       'Respond ONLY with JSON matching: '
@@ -296,13 +324,15 @@ class RuleCompiler {
     }
     return {
       'clauses': <dynamic>[],
-      'ambiguities': ['Please rephrase with a clear trigger, zone, or time window.'],
+      'ambiguities': [
+        'Could you rephrase with a room, activity, or time window?'
+      ],
       'unsupported': <String>[],
       'human_summary': originalText,
     };
   }
 
-  /// Deterministic code-side guardrails per design.md §9.2.
+  /// Deterministic code-side guardrails per design.md §9.2 & §14.3.
   static CompiledRuleResult validateCompiledRule({
     required Map<String, dynamic> parsed,
     required String originalText,
@@ -332,7 +362,6 @@ class RuleCompiler {
             .where((s) => s.isNotEmpty),
     ];
 
-    // Guardrail 1: Detect unsupported requests deterministically even if small local model misses them.
     void addUnsupported(String msg) {
       if (!unsupported.any((u) => u.toLowerCase() == msg.toLowerCase())) {
         unsupported.add(msg);
@@ -344,23 +373,25 @@ class RuleCompiler {
       addUnsupported(
           'Lookout cannot reliably verify whether medication or pills were taken.');
     }
-    if (RegExp(r'\b(shout|shouts|shouting|yell|scream|cry|crying|voice|audio|hear)\b')
+    if (RegExp(
+            r'\b(shout|shouts|shouting|yell|scream|cry|crying|voice|audio|hear)\b')
         .hasMatch(lowerCombined)) {
       addUnsupported(
           'Lookout uses vision only and does not listen to audio or shouting.');
     }
-    if (RegExp(r'\b(depressed|anxious|sad|angry|stroke|heart attack|fever|blood pressure|diagnos)\b')
+    if (RegExp(
+            r'\b(depressed|anxious|sad|angry|stroke|heart attack|fever|blood pressure|diagnos)\b')
         .hasMatch(lowerCombined)) {
       addUnsupported(
           'Lookout cannot diagnose medical conditions or infer emotions.');
     }
-    if (RegExp(r'\b(identify|recognize|stranger|is it mum|is it mom|only mum|only mom|specifically mum)\b')
+    if (RegExp(
+            r'\b(identify|recognize|recognise|stranger|intruder|is it mum|is it mom|only mum|only mom|specifically mum)\b')
         .hasMatch(lowerCombined)) {
       addUnsupported(
-          'Lookout cannot identify specific individuals for privacy. Offer an alert for anyone in that zone instead.');
+          "Lookout doesn't identify specific individuals for privacy. You can alert on anyone in that zone instead.");
     }
 
-    // Parse and validate clauses.
     final rawClauses = parsed['clauses'] is List
         ? (parsed['clauses'] as List)
             .whereType<Map>()
@@ -374,7 +405,6 @@ class RuleCompiler {
           ? c.eventType
           : 'person_present';
 
-      // Zone validation against home's known zones.
       String? zoneName = c.zoneName;
       if (zoneName != null && !lowerZones.contains(zoneName.toLowerCase())) {
         ambiguities.add(
@@ -382,7 +412,6 @@ class RuleCompiler {
         );
       }
 
-      // Schedule validation.
       var sched = c.schedule;
       if (!sched.allDay) {
         final s = sched.startHhMm;
@@ -391,14 +420,14 @@ class RuleCompiler {
             e == null ||
             !_hhmmRegex.hasMatch(s) ||
             !_hhmmRegex.hasMatch(e)) {
-          ambiguities.add('Please specify exact start and end times (e.g. 22:00 to 06:00).');
+          ambiguities.add(
+              'Please specify exact start and end times (e.g. 22:00 to 06:00).');
           sched = const RuleScheduleDraft(allDay: true);
         } else if (s == e) {
           ambiguities.add('Start time and end time cannot be the same ($s).');
         }
       }
 
-      // Duration validation for absence / still_too_long.
       int? duration = c.durationMin;
       if (eventType == 'absence' || eventType == 'still_too_long') {
         if (duration == null) {
@@ -410,13 +439,13 @@ class RuleCompiler {
         }
       }
 
-      // Visual question validation (<= 120 chars, no banned identity/medical queries).
       String? vq = c.visualQuestion;
       if (vq != null) {
         if (vq.length > 120) {
           vq = vq.substring(0, 120);
         }
-        if (RegExp(r'\b(mum|mom|dad|age|gender|ethnicity|race|depressed|pills|medication|identify)\b',
+        if (RegExp(
+                r'\b(mum|mom|dad|identify|stranger|age|gender|ethnicity|race|depressed|pills|medication)\b',
                 caseSensitive: false)
             .hasMatch(vq)) {
           addUnsupported(
@@ -441,7 +470,6 @@ class RuleCompiler {
           'This rule has ${validClauses.length} parts. Please split it into simpler rules (max 3 clauses).');
     }
 
-    // Vague time phrase guardrail if model didn't ask and schedule defaulted to all_day.
     final hasVagueTime =
         RegExp(r'\b(at night|during the night|late at night|tonight)\b')
             .hasMatch(lowerCombined);
@@ -452,12 +480,13 @@ class RuleCompiler {
         validClauses.isNotEmpty &&
         validClauses.every((c) => c.schedule.allDay) &&
         ambiguities.isEmpty) {
-      ambiguities.add("Which hours count as 'night' (for example, 22:00 to 06:00)?");
+      ambiguities
+          .add("Which hours count as 'night' (for example, 22:00 to 06:00)?");
     }
 
-    // If fully unsupported, drop hallucinated clauses so user cannot activate an impossible rule.
-    final finalClauses =
-        unsupported.isNotEmpty && rawClauses.length <= 1 ? <RuleClauseDraft>[] : validClauses;
+    final finalClauses = unsupported.isNotEmpty && rawClauses.length <= 1
+        ? <RuleClauseDraft>[]
+        : validClauses;
 
     final summaryRaw = (parsed['human_summary'] as String?)?.trim() ?? '';
     final summary = summaryRaw.isNotEmpty
@@ -478,24 +507,6 @@ class RuleCompiler {
       escalationReason: escalationReason,
     );
   }
-}
-
-/// Helper to build a local RuleDoc from a validated CompiledRuleResult.
-RuleDoc compiledToRuleDoc({
-  required String id,
-  required CompiledRuleResult compiled,
-  required bool urgent,
-  required int cooldownMin,
-}) {
-  return RuleDoc(
-    id: id,
-    text: compiled.originalText,
-    humanSummary: compiled.humanSummary,
-    state: 'active',
-    urgent: urgent,
-    cooldownMin: cooldownMin,
-    builtIn: false,
-  );
 }
 
 List<String> zoneNamesFromHome(HomeDoc? home) {

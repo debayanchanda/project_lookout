@@ -10,9 +10,9 @@ import FoundationModels
 
 /// Native iOS Firebase AI Logic Hybrid Inference bridge for Lookout.
 ///
-/// Combines Apple Foundation Models (`SystemLanguageModel.default` on iOS 26+)
-/// for private, zero-cost on-device inference with Firebase AI Logic (`FirebaseAILogic`)
-/// Cloud Gemini fallback protected by Firebase App Check.
+/// Routes ALL on-device, hybrid, and cloud inference exclusively through
+/// `FirebaseAILogic` (`GenerativeModelSession`, `HybridModel`, and
+/// `FirebaseAI.SystemLanguageModel.default`) protected by Firebase App Check.
 final class HybridAIBridge: NSObject {
   static let channelName = "com.lookout.family/hybrid_ai"
   private static let timeRegex = try! NSRegularExpression(pattern: #"\b\d{2}:\d{2}\b"#)
@@ -37,44 +37,26 @@ final class HybridAIBridge: NSObject {
       }
     case "generateAsk":
       guard let args = call.arguments as? [String: Any] else {
-        result([
-          "ok": false,
-          "answer": "",
-          "noteTimes": [String](),
-          "confidence": "not_found",
-          "source": "on_device",
-          "latencyMs": 0,
-          "escalationReason": "unclear",
-          "error": "Missing arguments",
-        ])
+        result(Self.errorAskPayload("Missing arguments", reason: "unclear"))
         return
       }
       let mode = (args["mode"] as? String) ?? "prefer_on_device"
       let systemInstruction = (args["systemInstruction"] as? String) ?? ""
       let prompt = (args["prompt"] as? String) ?? ""
       let cloudModel = (args["cloudModel"] as? String) ?? "gemini-3.8-flash"
-      let timeoutMs = (args["timeoutMs"] as? NSNumber)?.intValue ?? 15000
 
       Task {
-        let payload = await executeHybridAsk(
+        let payload = await executeAsk(
           mode: mode,
           systemInstruction: systemInstruction,
           prompt: prompt,
-          cloudModel: cloudModel,
-          timeoutMs: timeoutMs
+          cloudModel: cloudModel
         )
         DispatchQueue.main.async { result(payload) }
       }
     case "compileRule":
       guard let args = call.arguments as? [String: Any] else {
-        result([
-          "ok": false,
-          "rawJson": "",
-          "source": "on_device",
-          "latencyMs": 0,
-          "escalationReason": "unclear",
-          "error": "Missing arguments",
-        ])
+        result(Self.errorRulePayload("Missing arguments", reason: "unclear"))
         return
       }
       let mode = (args["mode"] as? String) ?? "prefer_on_device"
@@ -83,7 +65,7 @@ final class HybridAIBridge: NSObject {
       let cloudModel = (args["cloudModel"] as? String) ?? "gemini-3.8-flash"
 
       Task {
-        let payload = await executeHybridRuleCompile(
+        let payload = await executeRuleCompile(
           mode: mode,
           systemInstruction: systemInstruction,
           prompt: prompt,
@@ -96,274 +78,254 @@ final class HybridAIBridge: NSObject {
     }
   }
 
+  // MARK: - Availability (via FirebaseAI.SystemLanguageModel)
+
   private func checkAvailability() async -> [String: Any] {
-    #if canImport(FoundationModels)
-    if #available(iOS 26.0, *) {
-      switch SystemLanguageModel.default.availability {
-      case .available:
-        return [
-          "platform": "ios",
-          "onDeviceStatus": "ready",
-          "reason": "Apple Intelligence Foundation Model ready on this iPhone",
-          "maxTokens": 3500,
-        ]
-      case .unavailable(let reason):
-        let status: String
-        let detail: String
-        switch reason {
-        case .modelNotReady:
-          status = "downloading"
-          detail = "Apple Intelligence model assets are still downloading"
-        case .appleIntelligenceNotEnabled:
-          status = "unavailable"
-          detail = "Apple Intelligence is disabled in Settings"
-        case .deviceNotEligible:
-          status = "unavailable"
-          detail = "This iPhone does not support Apple Intelligence"
-        @unknown default:
-          status = "unavailable"
-          detail = "On-device model unavailable"
-        }
-        return [
-          "platform": "ios",
-          "onDeviceStatus": status,
-          "reason": detail,
-          "maxTokens": 3500,
-        ]
+    switch FirebaseAI.SystemLanguageModel.default.availability {
+    case .available:
+      return [
+        "platform": "ios",
+        "onDeviceStatus": "ready",
+        "reason": "Apple Foundation Model ready via Firebase AI Logic",
+        "maxTokens": 3500,
+      ]
+    case .unavailable(let reason):
+      let status: String
+      let detail: String
+      switch reason {
+      case .modelNotReady:
+        status = "downloading"
+        detail = "Apple Intelligence model assets are still downloading"
+      case .appleIntelligenceNotEnabled:
+        status = "unavailable"
+        detail = "Apple Intelligence is disabled in Settings"
+      case .deviceNotEligible:
+        status = "unavailable"
+        detail = "This iPhone does not support Apple Intelligence"
+      @unknown default:
+        status = "unavailable"
+        detail = "On-device model unavailable"
       }
+      return [
+        "platform": "ios",
+        "onDeviceStatus": status,
+        "reason": detail,
+        "maxTokens": 3500,
+      ]
     }
-    #endif
-    return [
-      "platform": "ios",
-      "onDeviceStatus": "unavailable",
-      "reason": "Requires iOS 26+ with Apple Intelligence",
-      "maxTokens": 3500,
-    ]
   }
 
-  private func executeHybridAsk(
+  private func makeSession(
     mode: String,
-    systemInstruction: String,
-    prompt: String,
     cloudModel: String,
-    timeoutMs: Int
-  ) async -> [String: Any] {
+    instructions: String
+  ) -> GenerativeModelSession {
+    let ai = FirebaseAI.firebaseAI(backend: .googleAI())
     switch mode {
     case "only_on_device":
-      return await runOnDevice(systemInstruction: systemInstruction, prompt: prompt)
-
+      return ai.generativeModelSession(
+        model: .systemModel(),
+        instructions: instructions
+      )
     case "only_in_cloud":
-      return await runInCloud(
-        systemInstruction: systemInstruction,
-        prompt: prompt,
-        cloudModel: cloudModel
+      return ai.generativeModelSession(
+        model: .geminiModel(name: cloudModel),
+        instructions: instructions
       )
-
     default:
-      let local = await runOnDevice(systemInstruction: systemInstruction, prompt: prompt)
-      if (local["ok"] as? Bool) == true {
-        return local
-      }
-      var cloud = await runInCloud(
-        systemInstruction: systemInstruction,
-        prompt: prompt,
-        cloudModel: cloudModel
+      return ai.generativeModelSession(
+        model: .hybridModel(
+          primary: .systemModel(),
+          secondary: .geminiModel(name: cloudModel)
+        ),
+        instructions: instructions
       )
-      if (cloud["ok"] as? Bool) == true {
-        cloud["escalationReason"] = local["escalationReason"] ?? "no_on_device"
-      }
-      return cloud
     }
   }
 
-  private func runOnDevice(
-    systemInstruction: String,
-    prompt: String
-  ) async -> [String: Any] {
-    let start = Date()
-    #if canImport(FoundationModels)
-    if #available(iOS 26.0, *) {
-      guard case .available = SystemLanguageModel.default.availability else {
-        return [
-          "ok": false,
-          "answer": "",
-          "noteTimes": [String](),
-          "confidence": "not_found",
-          "source": "on_device",
-          "latencyMs": 0,
-          "modelName": "apple_foundation_model",
-          "escalationReason": "no_on_device",
-          "error": "Apple Foundation Model not available",
-        ]
-      }
-
-      do {
-        // Strip raw JSON formatting instructions when using native @Generable structured output.
-        let cleanInstructions = systemInstruction
-          .replacingOccurrences(
-            of: #"Respond with JSON:.*$"#,
-            with: "",
-            options: .regularExpression
-          )
-          .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let session = LanguageModelSession(
-          model: SystemLanguageModel.default,
-          instructions: cleanInstructions
-        )
-        // Prefer structured @Generable output; fall back conservatively to plain text.
-        do {
-          let structured = try await session.respond(
-            to: prompt,
-            generating: AskGenerableOutput.self
-          )
-          let out = structured.content
-          let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-          let cleanAnswer = out.answer.trimmingCharacters(in: .whitespacesAndNewlines)
-          var validTimes = out.noteTimes.filter { Self.matchesTime($0) }
-          if validTimes.isEmpty {
-            validTimes = Self.extractTimes(from: cleanAnswer)
-          }
-          let uniqueTimes = Array(NSOrderedSet(array: validTimes)) as? [String] ?? validTimes
-          let conf = ["found", "partial", "not_found"].contains(out.confidence)
-            ? out.confidence
-            : (uniqueTimes.isEmpty ? "not_found" : "found")
-          return [
-            "ok": true,
-            "answer": cleanAnswer,
-            "noteTimes": uniqueTimes,
-            "confidence": conf,
-            "source": "on_device",
-            "latencyMs": latencyMs,
-            "modelName": "apple_foundation_model",
-            "escalationReason": NSNull(),
-            "error": NSNull(),
-          ]
-        } catch {
-          // Plain-text fallback with conservative confidence per CONTRACT §7.2 (v1.1).
-          let plainSession = LanguageModelSession(
-            model: SystemLanguageModel.default,
-            instructions: systemInstruction
-          )
-          let response = try await plainSession.respond(to: prompt)
-          let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-          let parsed = Self.parseAskOutput(raw: response.content)
-          return [
-            "ok": true,
-            "answer": parsed.answer,
-            "noteTimes": parsed.noteTimes,
-            "confidence": parsed.confidence,
-            "source": "on_device",
-            "latencyMs": latencyMs,
-            "modelName": "apple_foundation_model",
-            "escalationReason": NSNull(),
-            "error": NSNull(),
-          ]
-        }
-      } catch {
-        let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-        let msg = error.localizedDescription
-        let reason = msg.lowercased().contains("context") || msg.lowercased().contains("token")
-          ? "too_long"
-          : "no_on_device"
-        return [
-          "ok": false,
-          "answer": "",
-          "noteTimes": [String](),
-          "confidence": "not_found",
-          "source": "on_device",
-          "latencyMs": latencyMs,
-          "modelName": "apple_foundation_model",
-          "escalationReason": reason,
-          "error": msg,
-        ]
-      }
+  /// Determines truthfully whether a GenerativeModelSession response executed
+  /// on-device or in-cloud by inspecting `rawResponse.modelVersion` and requested mode.
+  private static func resolveSource(
+    requestedMode: String,
+    modelVersion: String,
+    cloudModel: String
+  ) -> (source: String, modelName: String, escalated: Bool) {
+    if requestedMode == "only_in_cloud" {
+      return ("in_cloud", modelVersion.isEmpty ? cloudModel : modelVersion, false)
     }
-    #endif
-
-    return [
-      "ok": false,
-      "answer": "",
-      "noteTimes": [String](),
-      "confidence": "not_found",
-      "source": "on_device",
-      "latencyMs": 0,
-      "modelName": "apple_foundation_model",
-      "escalationReason": "no_on_device",
-      "error": "Requires iOS 26+ with Apple Intelligence",
-    ]
+    if requestedMode == "only_on_device" {
+      return ("on_device", "apple_foundation_model", false)
+    }
+    let lower = modelVersion.lowercased()
+    if lower.contains("gemini") {
+      return ("in_cloud", modelVersion, true)
+    }
+    return ("on_device", "apple_foundation_model", false)
   }
 
-  private func executeHybridRuleCompile(
+  // MARK: - Ask (via FirebaseAILogic GenerativeModelSession)
+
+  private func executeAsk(
     mode: String,
     systemInstruction: String,
     prompt: String,
     cloudModel: String
   ) async -> [String: Any] {
-    switch mode {
-    case "only_on_device":
-      return await compileRuleOnDevice(systemInstruction: systemInstruction, prompt: prompt)
-    case "only_in_cloud":
-      return await compileRuleInCloud(
-        systemInstruction: systemInstruction,
-        prompt: prompt,
+    let start = Date()
+    let onDeviceAvailable: Bool
+    if case .available = FirebaseAI.SystemLanguageModel.default.availability {
+      onDeviceAvailable = true
+    } else {
+      onDeviceAvailable = false
+    }
+
+    if mode == "only_on_device" && !onDeviceAvailable {
+      return Self.errorAskPayload(
+        "Apple Foundation Model not available on this iPhone",
+        reason: "no_on_device"
+      )
+    }
+
+    let cleanInstructions = systemInstruction
+      .replacingOccurrences(
+        of: #"Respond with JSON:.*$"#,
+        with: "",
+        options: .regularExpression
+      )
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+
+    // Attempt @Generable structured output through FirebaseAILogic GenerativeModelSession.
+    #if canImport(FoundationModels)
+    if #available(iOS 26.0, *) {
+      do {
+        let session = makeSession(
+          mode: mode,
+          cloudModel: cloudModel,
+          instructions: cleanInstructions
+        )
+        let response = try await session.respond(
+          to: prompt,
+          generating: AskGenerableOutput.self
+        )
+        let out = response.content
+        let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+        let resolved = Self.resolveSource(
+          requestedMode: mode,
+          modelVersion: response.rawResponse.modelVersion,
+          cloudModel: cloudModel
+        )
+        let cleanAnswer = out.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        var validTimes = out.noteTimes.filter { Self.matchesTime($0) }
+        if validTimes.isEmpty {
+          validTimes = Self.extractTimes(from: cleanAnswer)
+        }
+        let uniqueTimes = Array(NSOrderedSet(array: validTimes)) as? [String] ?? validTimes
+        let conf = ["found", "partial", "not_found"].contains(out.confidence)
+          ? out.confidence
+          : (uniqueTimes.isEmpty ? "not_found" : "found")
+
+        return [
+          "ok": true,
+          "answer": cleanAnswer,
+          "noteTimes": uniqueTimes,
+          "confidence": conf,
+          "source": resolved.source,
+          "latencyMs": latencyMs,
+          "modelName": resolved.modelName,
+          "escalationReason": resolved.escalated ? "no_on_device" : NSNull(),
+          "error": NSNull(),
+        ]
+      } catch {
+        // Fall through to plain-text FirebaseAILogic GenerativeModelSession below.
+      }
+    }
+    #endif
+
+    do {
+      let session = makeSession(
+        mode: mode,
+        cloudModel: cloudModel,
+        instructions: systemInstruction
+      )
+      let response = try await session.respond(to: prompt)
+      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+      let resolved = Self.resolveSource(
+        requestedMode: mode,
+        modelVersion: response.rawResponse.modelVersion,
         cloudModel: cloudModel
       )
-    default:
-      let local = await compileRuleOnDevice(systemInstruction: systemInstruction, prompt: prompt)
-      if (local["ok"] as? Bool) == true {
-        return local
-      }
-      var cloud = await compileRuleInCloud(
-        systemInstruction: systemInstruction,
-        prompt: prompt,
-        cloudModel: cloudModel
-      )
-      if (cloud["ok"] as? Bool) == true {
-        cloud["escalationReason"] = local["escalationReason"] ?? "no_on_device"
-      }
-      return cloud
+      let parsed = Self.parseAskOutput(raw: response.content)
+      return [
+        "ok": true,
+        "answer": parsed.answer,
+        "noteTimes": parsed.noteTimes,
+        "confidence": parsed.confidence,
+        "source": resolved.source,
+        "latencyMs": latencyMs,
+        "modelName": resolved.modelName,
+        "escalationReason": resolved.escalated ? "no_on_device" : NSNull(),
+        "error": NSNull(),
+      ]
+    } catch {
+      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+      let msg = error.localizedDescription
+      let reason = msg.lowercased().contains("context") || msg.lowercased().contains("token")
+        ? "too_long"
+        : "no_on_device"
+      return Self.errorAskPayload(msg, reason: reason, latencyMs: latencyMs, source: mode == "only_in_cloud" ? "in_cloud" : "on_device")
     }
   }
 
-  private func compileRuleOnDevice(
+  // MARK: - NL Rule Compiler (via FirebaseAILogic GenerativeModelSession)
+
+  private func executeRuleCompile(
+    mode: String,
     systemInstruction: String,
-    prompt: String
+    prompt: String,
+    cloudModel: String
   ) async -> [String: Any] {
     let start = Date()
+    let onDeviceAvailable: Bool
+    if case .available = FirebaseAI.SystemLanguageModel.default.availability {
+      onDeviceAvailable = true
+    } else {
+      onDeviceAvailable = false
+    }
+
+    if mode == "only_on_device" && !onDeviceAvailable {
+      return Self.errorRulePayload(
+        "Apple Foundation Model not available on this iPhone",
+        reason: "no_on_device"
+      )
+    }
+
+    let cleanInstructions = systemInstruction
+      .replacingOccurrences(
+        of: #"Respond ONLY with JSON matching:.*$"#,
+        with: "",
+        options: .regularExpression
+      )
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+
     #if canImport(FoundationModels)
     if #available(iOS 26.0, *) {
-      guard case .available = SystemLanguageModel.default.availability else {
-        return [
-          "ok": false,
-          "rawJson": "",
-          "source": "on_device",
-          "latencyMs": 0,
-          "modelName": "apple_foundation_model",
-          "escalationReason": "no_on_device",
-          "error": "Apple Foundation Model not available",
-        ]
-      }
-
       do {
-        let cleanInstructions = systemInstruction
-          .replacingOccurrences(
-            of: #"Respond ONLY with JSON matching:.*$"#,
-            with: "",
-            options: .regularExpression
-          )
-          .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let session = LanguageModelSession(
-          model: SystemLanguageModel.default,
+        let session = makeSession(
+          mode: mode,
+          cloudModel: cloudModel,
           instructions: cleanInstructions
         )
-        let structured = try await session.respond(
+        let response = try await session.respond(
           to: prompt,
           generating: RuleCompileGenerableOutput.self
         )
-        let out = structured.content
+        let out = response.content
         let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+        let resolved = Self.resolveSource(
+          requestedMode: mode,
+          modelVersion: response.rawResponse.modelVersion,
+          cloudModel: cloudModel
+        )
 
         var clausesArray: [[String: Any]] = []
         if let evt = out.eventType, !evt.isEmpty {
@@ -396,114 +358,87 @@ final class HybridAIBridge: NSObject {
         return [
           "ok": true,
           "rawJson": jsonStr,
-          "source": "on_device",
+          "source": resolved.source,
           "latencyMs": latencyMs,
-          "modelName": "apple_foundation_model",
-          "escalationReason": NSNull(),
+          "modelName": resolved.modelName,
+          "escalationReason": resolved.escalated ? "no_on_device" : NSNull(),
           "error": NSNull(),
         ]
       } catch {
-        let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-        return [
-          "ok": false,
-          "rawJson": "",
-          "source": "on_device",
-          "latencyMs": latencyMs,
-          "modelName": "apple_foundation_model",
-          "escalationReason": "unclear",
-          "error": error.localizedDescription,
-        ]
+        // Fall through to plain-text JSON session below.
       }
     }
     #endif
+
+    do {
+      let session = makeSession(
+        mode: mode,
+        cloudModel: cloudModel,
+        instructions: systemInstruction
+      )
+      let response = try await session.respond(to: prompt)
+      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+      let resolved = Self.resolveSource(
+        requestedMode: mode,
+        modelVersion: response.rawResponse.modelVersion,
+        cloudModel: cloudModel
+      )
+      return [
+        "ok": true,
+        "rawJson": response.content,
+        "source": resolved.source,
+        "latencyMs": latencyMs,
+        "modelName": resolved.modelName,
+        "escalationReason": resolved.escalated ? "no_on_device" : NSNull(),
+        "error": NSNull(),
+      ]
+    } catch {
+      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+      return Self.errorRulePayload(
+        error.localizedDescription,
+        reason: "no_on_device",
+        latencyMs: latencyMs,
+        source: mode == "only_in_cloud" ? "in_cloud" : "on_device"
+      )
+    }
+  }
+
+  // MARK: - Helpers
+
+  private static func errorAskPayload(
+    _ message: String,
+    reason: String,
+    latencyMs: Int = 0,
+    source: String = "on_device"
+  ) -> [String: Any] {
     return [
       "ok": false,
-      "rawJson": "",
-      "source": "on_device",
-      "latencyMs": 0,
-      "modelName": "apple_foundation_model",
-      "escalationReason": "no_on_device",
-      "error": "Requires iOS 26+ with Apple Intelligence",
+      "answer": "",
+      "noteTimes": [String](),
+      "confidence": "not_found",
+      "source": source,
+      "latencyMs": latencyMs,
+      "modelName": source == "on_device" ? "apple_foundation_model" : "gemini",
+      "escalationReason": reason,
+      "error": message,
     ]
   }
 
-  private func compileRuleInCloud(
-    systemInstruction: String,
-    prompt: String,
-    cloudModel: String
-  ) async -> [String: Any] {
-    let start = Date()
-    do {
-      let ai = FirebaseAI.firebaseAI(backend: .googleAI())
-      let model = ai.generativeModel(
-        modelName: cloudModel,
-        systemInstruction: ModelContent(role: "system", parts: systemInstruction)
-      )
-      let response = try await model.generateContent(prompt)
-      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-      return [
-        "ok": true,
-        "rawJson": response.text ?? "{}",
-        "source": "in_cloud",
-        "latencyMs": latencyMs,
-        "modelName": cloudModel,
-        "escalationReason": NSNull(),
-        "error": NSNull(),
-      ]
-    } catch {
-      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-      return [
-        "ok": false,
-        "rawJson": "",
-        "source": "in_cloud",
-        "latencyMs": latencyMs,
-        "modelName": cloudModel,
-        "escalationReason": "no_on_device",
-        "error": error.localizedDescription,
-      ]
-    }
-  }
-
-  private func runInCloud(
-    systemInstruction: String,
-    prompt: String,
-    cloudModel: String
-  ) async -> [String: Any] {
-    let start = Date()
-    do {
-      let ai = FirebaseAI.firebaseAI(backend: .googleAI())
-      let model = ai.generativeModel(
-        modelName: cloudModel,
-        systemInstruction: ModelContent(role: "system", parts: systemInstruction)
-      )
-      let response = try await model.generateContent(prompt)
-      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-      let parsed = Self.parseAskOutput(raw: response.text ?? "")
-      return [
-        "ok": true,
-        "answer": parsed.answer,
-        "noteTimes": parsed.noteTimes,
-        "confidence": parsed.confidence,
-        "source": "in_cloud",
-        "latencyMs": latencyMs,
-        "modelName": cloudModel,
-        "escalationReason": NSNull(),
-        "error": NSNull(),
-      ]
-    } catch {
-      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
-      return [
-        "ok": false,
-        "answer": "",
-        "noteTimes": [String](),
-        "confidence": "not_found",
-        "source": "in_cloud",
-        "latencyMs": latencyMs,
-        "modelName": cloudModel,
-        "escalationReason": "no_on_device",
-        "error": error.localizedDescription,
-      ]
-    }
+  private static func errorRulePayload(
+    _ message: String,
+    reason: String,
+    latencyMs: Int = 0,
+    source: String = "on_device"
+  ) -> [String: Any] {
+    return [
+      "ok": false,
+      "rawJson": "",
+      "source": source,
+      "latencyMs": latencyMs,
+      "modelName": source == "on_device" ? "apple_foundation_model" : "gemini",
+      "escalationReason": reason,
+      "error": message,
+    ]
   }
 
   private struct ParsedAsk {
@@ -614,7 +549,7 @@ struct RuleCompileGenerableOutput {
   @Guide(description: "List of concise clarification questions if hours (e.g. 'at night'), zone, or duration are ambiguous; empty array if clear.")
   var ambiguities: [String]
 
-  @Guide(description: "List of reasons if the request asks for unsupported things like identifying a specific person, checking medication/pills, listening for audio, or medical diagnosis; empty array if supported.")
+  @Guide(description: "List of reasons if the request asks for unsupported things like identifying a specific individual, verifying medication/pills, listening for audio/shouting, or medical/emotional diagnosis; empty array if supported.")
   var unsupported: [String]
 
   @Guide(description: "A warm, clear 1-sentence summary of the alert rule (e.g. 'Alert when someone enters the doorway between 22:00 and 06:00.').")
