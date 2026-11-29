@@ -1,0 +1,220 @@
+/**
+ * Shared contract types: Web Hub <-> Mobile apps <-> Firebase.
+ * Version 1.0 (2026-11-29). See CONTRACT.md for rules. Additive changes only.
+ *
+ * Conventions:
+ *  - detectedAt / *At numbers are epoch milliseconds (client clock).
+ *  - serverAt / Timestamp fields are Firestore Timestamps (serverTimestamp()).
+ *  - Display times in Home.timezone.
+ */
+
+// Firestore Timestamp placeholder so this file has no SDK dependency.
+export type Timestamp = { seconds: number; nanoseconds: number };
+
+// ---------- Enums ----------
+export type Role = "owner" | "caregiver" | "hub";
+export type ZoneType = "normal" | "bed" | "sofa" | "ignore" | "exit";
+
+export type AlertType = "fall" | "help" | "absence" | "still" | "rule" | "hub_offline";
+export type Severity = "urgent" | "check_in" | "info";
+export type AlertStatus = "open" | "acknowledged" | "resolved" | "auto_resolved" | "unanswered";
+export type AckOutcome = "real" | "false_alarm" | "other";
+
+/** How a fall/visual alert was decided (shown to caregivers). */
+export type Decision =
+  | "confirmed_on_device"
+  | "confirmed_in_cloud"
+  | "unconfirmed"      // AI unsure or not allowed; alert based on movement
+  | "check_in"         // cloud thinks not fallen, but movement was strong
+  | "backstop_2min"    // still on the floor after 2 minutes
+  | "no_movement_60s"
+  | "lost_sight_after_drop"
+  | "pose_only";       // help gesture, absence, still: no AI involved
+
+export type InferenceRoute = "on_device" | "in_cloud" | "pose_only" | "blocked";
+
+export type EscalationReason =
+  | "unclear"
+  | "disagrees_with_pose"
+  | "flips"
+  | "no_on_device"
+  | "on_device_busy"
+  | "too_long"
+  | "caregiver_device"
+  | "policy_blocked";
+
+export type Posture = "standing" | "sitting" | "lying" | "bending" | "walking" | "unclear";
+export type Concern = "none" | "low" | "high";
+export type HubState = "monitoring" | "limited" | "offline" | "privacy";
+export type AiReadiness = "ready" | "downloading" | "unavailable";
+
+// ---------- Documents ----------
+export interface UserDoc {                       // users/{uid}
+  displayName: string;
+  homes: string[];
+  createdAt: Timestamp;
+}
+
+export interface Zone {
+  id: string;
+  name: string;                                  // e.g. "kitchen"
+  type: ZoneType;
+  points: [number, number][];                    // normalised 0..1, x,y
+}
+
+export interface HomeDoc {                       // homes/{homeId}
+  name: string;                                  // nickname, e.g. "Mum's flat"
+  timezone: string;                              // IANA
+  ownerUid: string;
+  demo: boolean;
+  createdAt: Timestamp;
+  settings: {
+    cloudFramesAllowed: boolean;                 // second-opinion frames to cloud
+    alertImagesEnabled: boolean;                 // alert jpg to Storage for phones
+    strictLocal: boolean;
+  };
+  privacyUntil: Timestamp | null;
+  zones: Zone[];
+  consentConfirmedAt?: Timestamp;
+}
+
+export interface MemberDoc {                     // homes/{homeId}/members/{uid}
+  role: Role;
+  displayName?: string;
+  fcmTokens: string[];
+  joinedAt: Timestamp;
+}
+
+export interface ContactDoc {                    // homes/{homeId}/contacts/{contactId}
+  name: string;
+  role: "main" | "backup";
+  channels: {
+    email?: string;
+    telegramChatId?: string;
+    pushUid?: string;                            // a member uid to push to
+  };
+  verified: { email: boolean; telegram: boolean };
+}
+
+export interface RouteStep {
+  task: "fall_check" | "visual_rule" | "note" | "ask" | "rule_compile" | "summary";
+  route: InferenceRoute;
+  reason?: EscalationReason;
+  result?: string;                               // e.g. "unclear", "fallen"
+  latencyMs?: number;
+  imageBytes?: number;
+  at: number;
+}
+
+export interface AlertDoc {                      // homes/{homeId}/alerts/{alertId}
+  type: AlertType;
+  severity: Severity;
+  status: AlertStatus;
+  title: string;                                 // "Possible fall in the kitchen"
+  contextLine: string;                           // "On the floor beside the table, not moving"
+  zone?: string;
+  detectedAt: number;
+  serverAt: Timestamp;
+  decision?: Decision;
+  matchedRuleIds?: string[];
+  episodeId?: string;
+  route: { steps: RouteStep[] };
+  hasImage: boolean;                             // jpg at homes/{homeId}/alerts/{alertId}.jpg
+  escalationLevel: 0 | 1 | 2;                    // 0 main, 1 repeats, 2 backups included
+  nextEscalationAt?: Timestamp | null;
+  notifiedAt?: number[];
+  notifyErrors?: { channel: string; error: string; at: number }[];
+  ackBy?: string;
+  ackByName?: string;
+  ackAt?: Timestamp;
+  ackOutcome?: AckOutcome;
+  ackNote?: string;
+  alsoSeenBy?: { uid: string; name: string; at: number }[];
+  resolvedAt?: number;
+  resolvedReason?: string;                       // "got up at 14:05"
+  sentLate?: boolean;                            // Hub was offline when detected
+}
+
+export interface NoteDoc {                       // homes/{homeId}/notes/{noteId}
+  detectedAt: number;
+  untilAt: number;                               // extended while activity continues
+  serverAt: Timestamp;
+  activity: string;                              // ≤ 6 words
+  posture: Posture;
+  zone?: string;
+  concern: Concern;
+  summary: string;                               // ≤ 20 words
+  source: InferenceRoute;
+  latencyMs?: number;
+  simulated?: boolean;                           // demo homes
+}
+
+export interface RollupDoc {                     // homes/{homeId}/rollups/{yyyymmddHH}
+  hourStart: number;
+  text: string;                                  // ≤ 200 chars
+  source: InferenceRoute;
+}
+
+export type CommandDoc =                         // homes/{homeId}/commands/{commandId}
+  | {
+      kind: "ask";
+      from: string;
+      detectedAt: number;
+      serverAt: Timestamp;
+      payload: { question: string; rangeStart?: number; rangeEnd?: number };
+      status: "pending" | "done" | "failed";
+    }
+  | {
+      kind: "privacy";
+      from: string;
+      detectedAt: number;
+      serverAt: Timestamp;
+      payload: { minutes: 0 | 15 | 30 | 60 };
+      status: "pending" | "done" | "failed";
+    };
+
+export interface AnswerDoc {                     // homes/{homeId}/answers/{commandId}
+  answer: string;                                // ≤ 60 words
+  noteTimes: string[];                           // "HH:MM" home time
+  confidence: "found" | "partial" | "not_found";
+  source: InferenceRoute;
+  latencyMs: number;
+  at: number;
+}
+
+export interface HubStatusDoc {                  // homes/{homeId}/hubStatus/current
+  lastBeatAt: Timestamp;
+  hubId: string;
+  state: HubState;
+  camera: "ok" | "offline" | "paused";
+  ai: { text: AiReadiness; image: AiReadiness };
+  fps: number;
+  version: string;
+}
+
+export interface PairingCodeDoc {                // pairingCodes/{code}
+  homeId: string;
+  role: "caregiver" | "hub";
+  createdBy: string;
+  expiresAt: Timestamp;
+  usedBy?: string;
+}
+
+// ---------- Push payload (FCM data; all values are strings) ----------
+export interface PushData {
+  kind: "alert" | "alert_update" | "hub_status";
+  homeId: string;
+  alertId?: string;
+  type?: AlertType;
+  severity?: Severity;
+  status?: AlertStatus;
+  escalationLevel?: "0" | "1" | "2";
+  hasImage?: "true" | "false";
+}
+
+// ---------- Ask output schema (shared by web + mobile) ----------
+export interface AskOutput {
+  answer: string;
+  noteTimes: string[];
+  confidence: "found" | "partial" | "not_found";
+}

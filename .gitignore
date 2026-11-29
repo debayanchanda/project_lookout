@@ -1,0 +1,40 @@
+# Dependencies and builds
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+functions/lib/
+
+# Env and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.local
+google-services.json
+GoogleService-Info.plist
+service-account*.json
+*-firebase-adminsdk-*.json
+
+# Firebase
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*-debug.log
+
+# Mobile build output
+*.apk
+*.aab
+*.ipa
+.gradle/
+local.properties
+DerivedData/
+xcuserdata/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/settings.local.json
