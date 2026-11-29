@@ -1,0 +1,408 @@
+/**
+ * Alert lifecycle & notification coordinator for Lookout (§10, §29.3 Rule A, CONTRACT §6).
+ *
+ * Key invariants:
+ *  - Rule A (§1.5, §29.3): fall, help, and absence alerts NEVER depend on or
+ *    get silently suppressed by AI availability, latency, or disagreement.
+ *  - A4: One episode always maps to ONE alert document updated in place.
+ *  - Alert images upload ONLY via the trusted `uploadAlertImage` callable and ONLY
+ *    when `alertImagesEnabled && !strictLocal && !privacy.active()`.
+ *  - Review Focus #5: `isSentLate(detectedAt, serverAtMs)` flags offline-queued
+ *    alerts whose server arrival lagged detection by > 120 seconds.
+ */
+import type {
+  AlertDoc,
+  Decision,
+  HomeDoc,
+  RouteStep,
+  Severity,
+} from '@contract/types';
+import {
+  systemClock,
+  type Clock,
+  type DetectorEvent,
+  type Episode,
+  type FallVerdict,
+  type PrivacyController,
+  type RuleMatch,
+} from '@/types/app';
+import { alertCopy } from '@/alerts/copy';
+import type { LookoutRepos, WithId } from '@/data/repos';
+import { formatHomeTime } from '@/timeline/timeParse';
+
+export const SENT_LATE_THRESHOLD_MS = 120_000;
+
+/**
+ * Returns true if the alert reached Firestore more than 2 minutes (120,000 ms)
+ * after local detection (e.g. Hub was offline and queued the write).
+ */
+export function isSentLate(detectedAt: number, serverAtMs: number): boolean {
+  if (!Number.isFinite(detectedAt) || !Number.isFinite(serverAtMs)) return false;
+  return serverAtMs - detectedAt > SENT_LATE_THRESHOLD_MS;
+}
+
+/**
+ * Displays a local browser Notification if supported and already granted.
+ * Safe no-op in unsupported environments, SSR, or when permission is not granted.
+ */
+export function sendBrowserNotification(
+  title: string,
+  body: string,
+  tag?: string,
+): boolean {
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+    return false;
+  }
+  if (Notification.permission !== 'granted') {
+    return false;
+  }
+  try {
+    new Notification(title, { body, tag });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface AlertServiceDeps {
+  repos: LookoutRepos;
+  homeId: string;
+  getSettings: () => HomeDoc['settings'];
+  privacy: PrivacyController;
+  grabFrame?: () => Promise<string | null> | string | null;
+  clock?: Clock;
+  onAlertCreated?: (alert: WithId<Omit<AlertDoc, 'serverAt'>>) => void;
+  notifyBrowser?: boolean;
+}
+
+export interface AlertService {
+  onFallImmediate(episode: Episode, initialDecision?: Decision): Promise<string>;
+  onFallEnriched(
+    episode: Episode,
+    verdict: FallVerdict,
+    frameBase64?: string | null,
+  ): Promise<string | null>;
+  onFallBackstop(
+    episode: Episode,
+    decision: 'backstop_2min' | 'no_movement_60s' | 'lost_sight_after_drop',
+    steps?: RouteStep[],
+  ): Promise<string>;
+  onHelp(event: DetectorEvent): Promise<string>;
+  onAbsence(event: DetectorEvent, timezone: string): Promise<string>;
+  onStill(event: DetectorEvent): Promise<string>;
+  onRuleMatch(
+    match: RuleMatch,
+    aiReason?: string,
+    steps?: RouteStep[],
+  ): Promise<string>;
+  resolveEpisode(episodeId: string, reason: string): Promise<boolean>;
+  getAlertIdForEpisode(episodeId: string): string | undefined;
+}
+
+async function safeGrabFrame(
+  grabFrame?: () => Promise<string | null> | string | null,
+): Promise<string | null> {
+  if (!grabFrame) return null;
+  try {
+    return (await grabFrame()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function createAlertService(deps: AlertServiceDeps): AlertService {
+  const {
+    repos,
+    homeId,
+    getSettings,
+    privacy,
+    grabFrame,
+    clock = systemClock,
+    onAlertCreated,
+    notifyBrowser = true,
+  } = deps;
+
+  const episodeToAlertId = new Map<string, string>();
+  const inflightEpisodeCreate = new Map<string, Promise<string>>();
+
+  async function createAndNotify(
+    payload: Omit<AlertDoc, 'serverAt'>,
+  ): Promise<string> {
+    const alertId = await repos.alerts.create(homeId, payload);
+    if (notifyBrowser) {
+      sendBrowserNotification(payload.title, payload.contextLine, alertId);
+    }
+    onAlertCreated?.({ id: alertId, ...payload });
+    return alertId;
+  }
+
+  async function ensureEpisodeAlert(
+    episode: Episode,
+    builder: () => Omit<AlertDoc, 'serverAt'>,
+  ): Promise<{ alertId: string; created: boolean }> {
+    const existing = episodeToAlertId.get(episode.id);
+    if (existing) {
+      return { alertId: existing, created: false };
+    }
+
+    const inflight = inflightEpisodeCreate.get(episode.id);
+    if (inflight) {
+      const alertId = await inflight;
+      return { alertId, created: false };
+    }
+
+    const promise = createAndNotify(builder()).then((id) => {
+      episodeToAlertId.set(episode.id, id);
+      episode.alertId = id;
+      inflightEpisodeCreate.delete(episode.id);
+      return id;
+    });
+    inflightEpisodeCreate.set(episode.id, promise);
+
+    try {
+      const alertId = await promise;
+      return { alertId, created: true };
+    } catch (err) {
+      inflightEpisodeCreate.delete(episode.id);
+      throw err;
+    }
+  }
+
+  async function maybeUploadAlertImage(
+    alertId: string,
+    frameBase64?: string | null,
+  ): Promise<boolean> {
+    const settings = getSettings();
+    if (!settings.alertImagesEnabled || settings.strictLocal || privacy.active()) {
+      return false;
+    }
+
+    const frame = frameBase64 ?? (await safeGrabFrame(grabFrame));
+    if (!frame) return false;
+
+    try {
+      const ok = await repos.storage.uploadAlertImage(homeId, alertId, frame);
+      if (ok) {
+        try {
+          await repos.alerts.update(homeId, alertId, { hasImage: true });
+        } catch {
+          // Callable may already update hasImage or offline queue may apply later
+        }
+      }
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  return {
+    getAlertIdForEpisode(episodeId) {
+      return episodeToAlertId.get(episodeId);
+    },
+
+    async onFallImmediate(episode, initialDecision: Decision = 'unconfirmed') {
+      const copy = alertCopy('fall', initialDecision, { zone: episode.zone });
+      const { alertId } = await ensureEpisodeAlert(episode, () => ({
+        type: 'fall',
+        severity: 'urgent',
+        status: 'open',
+        title: copy.title,
+        contextLine: copy.contextLine,
+        zone: episode.zone,
+        detectedAt: episode.detectedAt,
+        decision: initialDecision,
+        episodeId: episode.id,
+        route: { steps: [] },
+        hasImage: false,
+        escalationLevel: 0,
+      }));
+      return alertId;
+    },
+
+    async onFallEnriched(episode, verdict, frameBase64) {
+      const existingId = episodeToAlertId.get(episode.id);
+
+      // If watching and no alert has been raised yet, stay watching (backstops remain armed).
+      // If an immediate alert already exists (Rule A), NEVER suppress/close it — only enrich it.
+      if (verdict.action === 'watch' && !existingId && !inflightEpisodeCreate.has(episode.id)) {
+        return null;
+      }
+
+      const decision: Decision =
+        verdict.decision ?? (verdict.action === 'watch' ? 'check_in' : 'unconfirmed');
+      const severity: Severity = decision === 'check_in' ? 'check_in' : 'urgent';
+      const copy = alertCopy('fall', decision, {
+        zone: episode.zone,
+        aiReason: verdict.reasonText,
+      });
+
+      const { alertId, created } = await ensureEpisodeAlert(episode, () => ({
+        type: 'fall',
+        severity,
+        status: 'open',
+        title: copy.title,
+        contextLine: copy.contextLine,
+        zone: episode.zone,
+        detectedAt: episode.detectedAt,
+        decision,
+        episodeId: episode.id,
+        route: { steps: verdict.steps },
+        hasImage: false,
+        escalationLevel: 0,
+      }));
+
+      if (!created) {
+        await repos.alerts.update(homeId, alertId, {
+          decision,
+          contextLine: copy.contextLine,
+          route: { steps: verdict.steps },
+        });
+      }
+
+      await maybeUploadAlertImage(alertId, frameBase64);
+      return alertId;
+    },
+
+    async onFallBackstop(episode, decision, steps = []) {
+      const copy = alertCopy('fall', decision, { zone: episode.zone });
+      const { alertId, created } = await ensureEpisodeAlert(episode, () => ({
+        type: 'fall',
+        severity: 'urgent',
+        status: 'open',
+        title: copy.title,
+        contextLine: copy.contextLine,
+        zone: episode.zone,
+        detectedAt: episode.detectedAt,
+        decision,
+        episodeId: episode.id,
+        route: { steps },
+        hasImage: false,
+        escalationLevel: 0,
+      }));
+
+      if (!created) {
+        await repos.alerts.update(homeId, alertId, {
+          decision,
+          contextLine: copy.contextLine,
+          ...(steps.length > 0 ? { route: { steps } } : {}),
+        });
+        if (notifyBrowser) {
+          sendBrowserNotification(copy.title, copy.contextLine, alertId);
+        }
+      }
+
+      return alertId;
+    },
+
+    async onHelp(event) {
+      const copy = alertCopy('help', 'pose_only', { zone: event.zone });
+      return createAndNotify({
+        type: 'help',
+        severity: 'urgent',
+        status: 'open',
+        title: copy.title,
+        contextLine: copy.contextLine,
+        zone: event.zone,
+        detectedAt: event.detectedAt ?? clock.epochMs(),
+        decision: 'pose_only',
+        route: { steps: [] },
+        hasImage: false,
+        escalationLevel: 0,
+      });
+    },
+
+    async onAbsence(event, timezone) {
+      const lastSeenTime = event.lastSeenAt
+        ? formatHomeTime(event.lastSeenAt, timezone)
+        : undefined;
+      const copy = alertCopy('absence', 'pose_only', {
+        zone: event.zone,
+        absenceMin: event.absenceMin,
+        lastSeenTime,
+      });
+      return createAndNotify({
+        type: 'absence',
+        severity: 'check_in',
+        status: 'open',
+        title: copy.title,
+        contextLine: copy.contextLine,
+        zone: event.zone,
+        detectedAt: event.detectedAt ?? clock.epochMs(),
+        decision: 'pose_only',
+        route: { steps: [] },
+        hasImage: false,
+        escalationLevel: 0,
+      });
+    },
+
+    async onStill(event) {
+      const copy = alertCopy('still', 'pose_only', {
+        zone: event.zone,
+        stillMin: event.stillMin,
+      });
+      return createAndNotify({
+        type: 'still',
+        severity: 'check_in',
+        status: 'open',
+        title: copy.title,
+        contextLine: copy.contextLine,
+        zone: event.zone,
+        detectedAt: event.detectedAt ?? clock.epochMs(),
+        decision: 'pose_only',
+        route: { steps: [] },
+        hasImage: false,
+        escalationLevel: 0,
+      });
+    },
+
+    async onRuleMatch(match, aiReason, steps = []) {
+      const copy = alertCopy('rule', undefined, {
+        zone: match.event.zone,
+        ruleSummary: match.summary,
+        aiReason,
+      });
+      return createAndNotify({
+        type: 'rule',
+        severity: match.urgent ? 'urgent' : 'info',
+        status: 'open',
+        title: copy.title,
+        contextLine: copy.contextLine,
+        zone: match.event.zone,
+        detectedAt: match.event.detectedAt ?? clock.epochMs(),
+        decision: steps.length > 0 ? undefined : 'pose_only',
+        matchedRuleIds: match.matchedRuleIds,
+        route: { steps },
+        hasImage: false,
+        escalationLevel: 0,
+      });
+    },
+
+    async resolveEpisode(episodeId, reason) {
+      const alertId = episodeToAlertId.get(episodeId);
+      if (!alertId) return false;
+
+      const current = await repos.alerts.get(homeId, alertId);
+      if (!current) return false;
+
+      if (current.status === 'open') {
+        await repos.alerts.update(homeId, alertId, {
+          status: 'auto_resolved',
+          resolvedAt: clock.epochMs(),
+          resolvedReason: reason,
+        });
+        return true;
+      }
+
+      if (current.status === 'acknowledged') {
+        await repos.alerts.update(homeId, alertId, {
+          status: 'resolved',
+          resolvedAt: clock.epochMs(),
+          resolvedReason: reason,
+        });
+        return true;
+      }
+
+      return false;
+    },
+  };
+}

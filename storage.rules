@@ -1,0 +1,17 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function member(h) { return request.auth != null
+      && firestore.exists(/databases/(default)/documents/homes/$(h))
+      && firestore.exists(/databases/(default)/documents/homes/$(h)/members/$(request.auth.uid)); }
+    match /homes/{h}/alerts/{file} {
+      allow read: if member(h) && file.matches('[A-Za-z0-9_-]+[.]jpg') && resource.timeCreated + duration.value(24,'h') > request.time;
+      // Client uploads remain closed during infrastructure setup. Firebase SDK
+      // uploads can mint reusable download tokens outside these read checks.
+      // A future validated server uploader must check membership/consent/privacy,
+      // enforce JPEG <= 100 KiB and 512 px, and create objects without tokens.
+      allow write: if false;
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}

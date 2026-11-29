@@ -1,0 +1,560 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Lookout v2 / Contract v1.0)
+// ===============================================================
+//
+// Membership, home creation, home deletion, pairing codes, notification
+// deliveries, and Telegram webhook verification are server-only (Admin SDK /
+// Cloud Functions). No client may grant roles or modify users/{uid}.homes.
+//
+// Conventions:
+//   - detectedAt / untilAt / at / updatedAt / resolvedAt / hourStart: epoch ms
+//   - serverAt / createdAt / joinedAt / lastBeatAt / ackAt / privacyUntil: Timestamp
+//
+// Collection: users/{uid}
+//   - displayName: string (required, <= 100)
+//   - homes: list<string> (required, <= 10 items, <= 128 chars; immutable by client)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//
+// Collection: homes/{homeId}
+//   - name: string (required, 1..80; owner-editable)
+//   - timezone: string (required, 1..64; owner-editable)
+//   - ownerUid: string (required, 1..128; immutable)
+//   - demo: bool (required; immutable)
+//   - createdAt: timestamp (required; immutable)
+//   - settings: map { cloudFramesAllowed: bool, alertImagesEnabled: bool, strictLocal: bool } (required; owner-editable)
+//   - privacyUntil: timestamp | null (optional/nullable; hub-editable, null or [request.time, request.time + 2h])
+//   - zones: list<Zone> (required, <= 16 items; owner-editable)
+//       Zone: { id: string(1..64), name: string(1..80), type: 'normal'|'bed'|'sofa'|'ignore'|'exit', points: list(<= 64) }
+//   - consentConfirmedAt: timestamp (optional; immutable)
+//
+// Collection: homes/{homeId}/members/{uid}
+//   - role: 'owner'|'caregiver'|'hub' (required; immutable)
+//   - displayName: string (optional, <= 100; immutable by client)
+//   - fcmTokens: list<string> (required, <= 10 items, <= 4096 chars; self-editable)
+//   - joinedAt: timestamp (required; immutable)
+//
+// Collection: homes/{homeId}/contacts/{contactId}  (owner-only PII)
+//   - name: string (required, 1..100)
+//   - role: 'main'|'backup' (required)
+//   - channels: map { email?: string(<= 200), telegramChatId?: string(<= 200), pushUid?: string(<= 200) } (required)
+//   - verified: map { email: bool, telegram: bool } (required)
+//   - Telegram fields (channels.telegramChatId, verified.telegram) are Admin-SDK-only.
+//
+// Collection: homes/{homeId}/rules/{ruleId}
+//   - id: string (optional, 1..128)
+//   - text: string (required, 1..500)
+//   - compiled: map { clauses?: list(<= 4), ambiguities?: list<string>(<= 5, <= 200),
+//                     unsupported?: list<string>(<= 5, <= 200), human_summary?: string(<= 500) } (required)
+//   - state: 'draft'|'needs_clarification'|'active'|'paused'|'error' (required; immutable when locked)
+//   - cooldownMin: number (required, 1..1440)
+//   - urgent: bool (required)
+//   - builtIn: bool (optional; immutable on update)
+//   - locked: bool (optional; immutable on update; blocks delete when true)
+//   - createdBy: string (required, 1..128; == request.auth.uid on create, immutable)
+//   - updatedAt: number (required, valid epoch ms)
+//   - version: number (required, 1..10000)
+//
+// Collection: homes/{homeId}/alerts/{alertId}
+//   - Contract v1 AlertDoc: created by hub, acked/outcome-edited/alsoSeenBy by caregiver,
+//     updated/resolved by hub within strict field & state-transition bounds.
+//
+// Collection: homes/{homeId}/notes/{noteId}
+//   - Contract v1 NoteDoc: created/extended by hub with immutable serverAt & detectedAt.
+//
+// Collection: homes/{homeId}/rollups/{yyyymmddHH}
+//   - Contract v1 RollupDoc: created/updated by hub with immutable hourStart.
+//
+// Collection: homes/{homeId}/commands/{commandId}
+//   - Contract v1 CommandDoc ('ask' | 'privacy'): created by caregiver, completed by hub.
+//
+// Collection: homes/{homeId}/answers/{commandId}
+//   - Contract v1 AnswerDoc: created once by hub for an existing 'ask' command.
+//
+// Collection: homes/{homeId}/hubStatus/current
+//   - Contract v1 HubStatusDoc: written by hub with lastBeatAt == request.time.
+//
+// Collection: homes/{homeId}/usage/{yyyy-mm-dd}
+//   - date: string (optional, == document ID YYYY-MM-DD, immutable once set)
+//   - cloudCalls, cloudFrames, cloudImageBytes: numbers (0..100000000, non-decreasing on update)
+//
+// Collection: homes/{homeId}/aiLog/{logId}
+//   - Append-only hub telemetry: RouteStep fields + ok: bool + optional id, inputChars (0..100000), rawJson (<= 2000).
+//
+// Server-only collections (denied to all clients):
+//   - pairingCodes/{code}, _deliveries/{id}, _rateLimits/{id}, and all unknown paths.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Auth, Tenant & Role Helpers
+    // ===============================================================
+    function signedIn() {
+      return request.auth != null;
+    }
+    function member(h) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/homes/$(h))
+        && exists(/databases/$(database)/documents/homes/$(h)/members/$(request.auth.uid));
+    }
+    function role(h) {
+      return get(/databases/$(database)/documents/homes/$(h)/members/$(request.auth.uid)).data.role;
+    }
+    function owner(h) {
+      return member(h) && role(h) == 'owner';
+    }
+    function hub(h) {
+      return member(h) && role(h) in ['owner', 'hub'];
+    }
+    function caregiver(h) {
+      return member(h) && role(h) in ['owner', 'caregiver'];
+    }
+
+    // ===============================================================
+    // Primitive & Collection Validation Helpers
+    // ===============================================================
+    function str(v, n) {
+      return v is string && v.size() <= n;
+    }
+    function text(v, n) {
+      return str(v, n) && v.size() > 0;
+    }
+    function opt(d, k, n) {
+      return !(k in d) || str(d[k], n);
+    }
+    function ms(v) {
+      return v is number && v >= 0 && v < 100000000000000;
+    }
+    function optMs(d, k) {
+      return !(k in d) || ms(d[k]);
+    }
+    function stringAt(a, i, n) {
+      return a.size() <= i || text(a[i], n);
+    }
+    function strings(a, n) {
+      return a is list && a.size() <= 10
+        && stringAt(a, 0, n) && stringAt(a, 1, n) && stringAt(a, 2, n) && stringAt(a, 3, n) && stringAt(a, 4, n)
+        && stringAt(a, 5, n) && stringAt(a, 6, n) && stringAt(a, 7, n) && stringAt(a, 8, n) && stringAt(a, 9, n);
+    }
+    function source(v) {
+      return v in ['on_device', 'in_cloud', 'pose_only', 'blocked'];
+    }
+    function validCount(v) {
+      return v is number && v >= 0 && v <= 100000000;
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in Both Create & Update)
+    // ===============================================================
+    function validUser(d) {
+      return d.keys().hasOnly(['displayName', 'homes', 'createdAt'])
+        && d.keys().hasAll(['displayName', 'homes', 'createdAt'])
+        && str(d.displayName, 100) && strings(d.homes, 128) && d.createdAt is timestamp;
+    }
+
+    function validHomeSettings(s) {
+      return s is map
+        && s.keys().hasOnly(['cloudFramesAllowed', 'alertImagesEnabled', 'strictLocal'])
+        && s.cloudFramesAllowed is bool
+        && s.alertImagesEnabled is bool
+        && s.strictLocal is bool;
+    }
+
+    function validZone(z, zk) {
+      return z.keys().hasOnly(zk)
+        && z.id.matches('^.{1,64}$')
+        && z.name.matches('^.{1,80}$')
+        && z.type.matches('^(normal|bed|sofa|ignore|exit)$')
+        && z.points is list && z.points.size() <= 64;
+    }
+
+    function validZones(a) {
+      let n = a.size();
+      let zk = ['id', 'name', 'type', 'points'];
+      return n <= 16
+        && (n <= 0 || validZone(a[0], zk))
+        && (n <= 1 || validZone(a[1], zk))
+        && (n <= 2 || validZone(a[2], zk))
+        && (n <= 3 || validZone(a[3], zk))
+        && (n <= 4 || validZone(a[4], zk))
+        && (n <= 5 || validZone(a[5], zk))
+        && (n <= 6 || validZone(a[6], zk))
+        && (n <= 7 || validZone(a[7], zk))
+        && (n <= 8 || validZone(a[8], zk))
+        && (n <= 9 || validZone(a[9], zk))
+        && (n <= 10 || validZone(a[10], zk))
+        && (n <= 11 || validZone(a[11], zk))
+        && (n <= 12 || validZone(a[12], zk))
+        && (n <= 13 || validZone(a[13], zk))
+        && (n <= 14 || validZone(a[14], zk))
+        && (n <= 15 || validZone(a[15], zk));
+    }
+
+    function validHomeCore(d) {
+      return d.keys().hasOnly(['name', 'timezone', 'ownerUid', 'demo', 'createdAt', 'settings', 'privacyUntil', 'zones', 'consentConfirmedAt'])
+        && d.name.matches('^.{1,80}$')
+        && d.timezone.matches('^.{1,64}$')
+        && d.ownerUid.matches('^.{1,128}$')
+        && d.demo is bool
+        && d.createdAt is timestamp
+        && validHomeSettings(d.settings)
+        && (!('privacyUntil' in d) || d.privacyUntil == null || d.privacyUntil is timestamp)
+        && d.zones is list && d.zones.size() <= 16
+        && (!('consentConfirmedAt' in d) || d.consentConfirmedAt is timestamp);
+    }
+
+    function validHome(d) {
+      return validHomeCore(d) && validZones(d.zones);
+    }
+
+    function validPrivacyUntil(d) {
+      return 'privacyUntil' in d
+        && (d.privacyUntil == null
+            || (d.privacyUntil is timestamp
+                && d.privacyUntil >= request.time
+                && d.privacyUntil <= request.time + duration.value(2, 'h')));
+    }
+
+    function validMember(d) {
+      return d.keys().hasOnly(['role', 'displayName', 'fcmTokens', 'joinedAt'])
+        && d.keys().hasAll(['role', 'fcmTokens', 'joinedAt'])
+        && d.role in ['owner', 'caregiver', 'hub']
+        && opt(d, 'displayName', 100) && strings(d.fcmTokens, 4096) && d.joinedAt is timestamp;
+    }
+
+    function validContact(d) {
+      return d.keys().hasOnly(['name', 'role', 'channels', 'verified'])
+        && d.keys().hasAll(['name', 'role', 'channels', 'verified'])
+        && text(d.name, 100)
+        && d.role in ['main', 'backup']
+        && d.channels is map
+        && d.channels.keys().hasOnly(['email', 'telegramChatId', 'pushUid'])
+        && opt(d.channels, 'email', 200)
+        && opt(d.channels, 'telegramChatId', 200)
+        && opt(d.channels, 'pushUid', 200)
+        && d.verified is map
+        && d.verified.keys().hasOnly(['email', 'telegram'])
+        && d.verified.keys().hasAll(['email', 'telegram'])
+        && d.verified.email is bool
+        && d.verified.telegram is bool;
+    }
+
+    function telegramUnchanged(before, after) {
+      return after.verified.telegram == before.verified.telegram
+        && (('telegramChatId' in before.channels) == ('telegramChatId' in after.channels))
+        && (!('telegramChatId' in before.channels)
+            || after.channels.telegramChatId == before.channels.telegramChatId);
+    }
+
+    function validClause(cl, days, clk, sk) {
+      let s = cl.schedule;
+      return cl.keys().hasOnly(clk)
+        && cl.event_type.matches('^(person_present|zone_entry|zone_exit|possible_fall|help_gesture|absence|still_too_long)$')
+        && (cl.get('zone_name', null) == null || cl.zone_name.matches('^.{1,80}$'))
+        && s.keys().hasOnly(sk) && s.all_day is bool
+        && (s.get('start_hhmm', null) == null || s.start_hhmm.matches('^.{0,8}$'))
+        && (s.get('end_hhmm', null) == null || s.end_hhmm.matches('^.{0,8}$'))
+        && s.days is list && s.days.size() <= 7 && s.days.hasOnly(days)
+        && (cl.get('duration_min', null) == null || (cl.duration_min is number && cl.duration_min >= 1 && cl.duration_min <= 1440))
+        && (cl.get('visual_question', null) == null || cl.visual_question.matches('^.{0,200}$'));
+    }
+
+    function strings5(a) {
+      let n = a.size();
+      return a is list && n <= 5
+        && (n <= 0 || a[0].matches('^.{1,200}$'))
+        && (n <= 1 || a[1].matches('^.{1,200}$'))
+        && (n <= 2 || a[2].matches('^.{1,200}$'))
+        && (n <= 3 || a[3].matches('^.{1,200}$'))
+        && (n <= 4 || a[4].matches('^.{1,200}$'));
+    }
+
+    function validCompiled(c) {
+      let days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+      let clk = ['event_type', 'zone_name', 'schedule', 'duration_min', 'visual_question'];
+      let sk = ['all_day', 'start_hhmm', 'end_hhmm', 'days'];
+      let cl = c.get('clauses', []);
+      let n = cl.size();
+      return c is map
+        && c.keys().hasOnly(['clauses', 'ambiguities', 'unsupported', 'human_summary'])
+        && cl is list && n <= 4
+        && (n <= 0 || validClause(cl[0], days, clk, sk))
+        && (n <= 1 || validClause(cl[1], days, clk, sk))
+        && (n <= 2 || validClause(cl[2], days, clk, sk))
+        && (n <= 3 || validClause(cl[3], days, clk, sk))
+        && (!('ambiguities' in c) || strings5(c.ambiguities))
+        && (!('unsupported' in c) || strings5(c.unsupported))
+        && (!('human_summary' in c) || (c.human_summary is string && c.human_summary.size() <= 500));
+    }
+
+    function validRuleUpdate(before, after) {
+      let wasLocked = before.get('locked', false) == true;
+      return after.createdBy == before.createdBy
+        && after.get('builtIn', false) == before.get('builtIn', false)
+        && after.get('locked', false) == before.get('locked', false)
+        && (!wasLocked || after.state == before.state);
+    }
+
+    function validRule(d) {
+      return d.keys().hasOnly(['id', 'text', 'compiled', 'state', 'cooldownMin', 'urgent', 'builtIn', 'locked', 'createdBy', 'updatedAt', 'version'])
+        && (!('id' in d) || d.id.matches('^.{1,128}$'))
+        && d.text is string && d.text.size() > 0 && d.text.size() <= 500
+        && validCompiled(d.compiled)
+        && d.state in ['draft', 'needs_clarification', 'active', 'paused', 'error']
+        && d.cooldownMin is number && d.cooldownMin >= 1 && d.cooldownMin <= 1440
+        && d.urgent is bool
+        && (!('builtIn' in d) || d.builtIn is bool)
+        && (!('locked' in d) || d.locked is bool)
+        && d.createdBy.matches('^.{1,128}$')
+        && ms(d.updatedAt)
+        && d.version is number && d.version >= 1 && d.version <= 10000;
+    }
+
+    function validNote(d) {
+      return d.keys().hasOnly(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'zone', 'concern', 'summary', 'source', 'latencyMs', 'simulated'])
+        && d.keys().hasAll(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'concern', 'summary', 'source'])
+        && ms(d.detectedAt) && ms(d.untilAt) && d.untilAt >= d.detectedAt && d.serverAt is timestamp
+        && text(d.activity, 160) && str(d.summary, 500) && opt(d, 'zone', 100)
+        && d.posture in ['standing', 'sitting', 'lying', 'bending', 'walking', 'unclear']
+        && d.concern in ['none', 'low', 'high'] && source(d.source)
+        && (!('latencyMs' in d) || (d.latencyMs is number && d.latencyMs >= 0 && d.latencyMs <= 3600000))
+        && (!('simulated' in d) || d.simulated is bool);
+    }
+
+    function validRollup(d) {
+      return d.keys().hasOnly(['hourStart', 'text', 'source'])
+        && d.keys().hasAll(['hourStart', 'text', 'source'])
+        && ms(d.hourStart) && str(d.text, 200) && source(d.source);
+    }
+
+    function validCommand(d) {
+      return d.keys().hasOnly(['kind', 'from', 'detectedAt', 'serverAt', 'payload', 'status'])
+        && d.keys().hasAll(['kind', 'from', 'detectedAt', 'serverAt', 'payload', 'status'])
+        && text(d.from, 128) && ms(d.detectedAt) && d.serverAt is timestamp
+        && d.status in ['pending', 'done', 'failed'] && d.payload is map
+        && ((d.kind == 'ask' && d.payload.keys().hasOnly(['question', 'rangeStart', 'rangeEnd'])
+              && text(d.payload.question, 1000)
+              && optMs(d.payload, 'rangeStart') && optMs(d.payload, 'rangeEnd')
+              && (!('rangeStart' in d.payload && 'rangeEnd' in d.payload) || d.payload.rangeEnd >= d.payload.rangeStart))
+            || (d.kind == 'privacy' && d.payload.keys().hasOnly(['minutes']) && d.payload.minutes in [0, 15, 30, 60]));
+    }
+
+    function validAnswer(d) {
+      return d.keys().hasOnly(['answer', 'noteTimes', 'confidence', 'source', 'latencyMs', 'at'])
+        && d.keys().hasAll(['answer', 'noteTimes', 'confidence', 'source', 'latencyMs', 'at'])
+        && str(d.answer, 2000) && strings(d.noteTimes, 5)
+        && d.confidence in ['found', 'partial', 'not_found'] && source(d.source) && ms(d.at)
+        && d.latencyMs is number && d.latencyMs >= 0 && d.latencyMs <= 3600000;
+    }
+
+    function validStatus(d) {
+      return d.keys().hasOnly(['lastBeatAt', 'hubId', 'state', 'camera', 'ai', 'fps', 'version'])
+        && d.keys().hasAll(['lastBeatAt', 'hubId', 'state', 'camera', 'ai', 'fps', 'version'])
+        && d.lastBeatAt is timestamp && text(d.hubId, 128) && text(d.version, 40)
+        && d.state in ['monitoring', 'limited', 'offline', 'privacy'] && d.camera in ['ok', 'offline', 'paused']
+        && d.ai is map && d.ai.keys().hasOnly(['text', 'image'])
+        && d.ai.text in ['ready', 'downloading', 'unavailable']
+        && d.ai.image in ['ready', 'downloading', 'unavailable']
+        && d.fps is number && d.fps >= 0 && d.fps <= 240;
+    }
+
+    function validStepFields(s) {
+      return s.keys().hasAll(['task', 'route', 'at'])
+        && s.task in ['fall_check', 'visual_rule', 'note', 'ask', 'rule_compile', 'summary']
+        && source(s.route)
+        && (!('reason' in s) || s.reason in ['unclear', 'disagrees_with_pose', 'flips', 'no_on_device', 'on_device_busy', 'too_long', 'caregiver_device', 'policy_blocked'])
+        && opt(s, 'result', 500) && ms(s.at)
+        && (!('latencyMs' in s) || (s.latencyMs is number && s.latencyMs >= 0 && s.latencyMs <= 3600000))
+        && (!('imageBytes' in s) || (s.imageBytes is number && s.imageBytes >= 0 && s.imageBytes <= 1048576));
+    }
+
+    function validStep(s) {
+      return s is map
+        && s.keys().hasOnly(['task', 'route', 'reason', 'result', 'latencyMs', 'imageBytes', 'at'])
+        && validStepFields(s);
+    }
+
+    function stepAt(a, i) {
+      return a.size() <= i || validStep(a[i]);
+    }
+
+    function validRoute(r) {
+      return r is map && r.keys().hasOnly(['steps']) && r.steps is list && r.steps.size() <= 10
+        && stepAt(r.steps, 0) && stepAt(r.steps, 1) && stepAt(r.steps, 2) && stepAt(r.steps, 3) && stepAt(r.steps, 4)
+        && stepAt(r.steps, 5) && stepAt(r.steps, 6) && stepAt(r.steps, 7) && stepAt(r.steps, 8) && stepAt(r.steps, 9);
+    }
+
+    function validAlert(d) {
+      return d.keys().hasOnly(['type', 'severity', 'status', 'title', 'contextLine', 'zone', 'detectedAt', 'serverAt', 'decision', 'matchedRuleIds', 'episodeId', 'route', 'hasImage', 'escalationLevel', 'nextEscalationAt', 'notifiedAt', 'notifyErrors', 'ackBy', 'ackByName', 'ackAt', 'ackOutcome', 'ackNote', 'alsoSeenBy', 'resolvedAt', 'resolvedReason', 'sentLate'])
+        && d.keys().hasAll(['type', 'severity', 'status', 'title', 'contextLine', 'detectedAt', 'serverAt', 'route', 'hasImage', 'escalationLevel'])
+        && d.type in ['fall', 'help', 'absence', 'still', 'rule', 'hub_offline']
+        && d.severity in ['urgent', 'check_in', 'info']
+        && d.status in ['open', 'acknowledged', 'resolved', 'auto_resolved', 'unanswered']
+        && text(d.title, 160) && str(d.contextLine, 500) && opt(d, 'zone', 100) && opt(d, 'episodeId', 128)
+        && ms(d.detectedAt) && d.serverAt is timestamp && validRoute(d.route)
+        && d.hasImage is bool && d.escalationLevel in [0, 1, 2]
+        && (!('decision' in d) || d.decision in ['confirmed_on_device', 'confirmed_in_cloud', 'unconfirmed', 'check_in', 'backstop_2min', 'no_movement_60s', 'lost_sight_after_drop', 'pose_only'])
+        && (!('matchedRuleIds' in d) || strings(d.matchedRuleIds, 128))
+        && opt(d, 'ackBy', 128) && opt(d, 'ackByName', 100) && opt(d, 'ackNote', 280)
+        && (!('ackAt' in d) || d.ackAt is timestamp)
+        && (!('ackOutcome' in d) || d.ackOutcome in ['real', 'false_alarm', 'other'])
+        && optMs(d, 'resolvedAt') && opt(d, 'resolvedReason', 280)
+        && (!('sentLate' in d) || d.sentLate is bool);
+    }
+
+    function seenUpdate() {
+      let before = resource.data.get('alsoSeenBy', []);
+      let after = request.resource.data.get('alsoSeenBy', []);
+      let added = after.removeAll(before);
+      return resource.data.get('ackBy', '') != ''
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['alsoSeenBy'])
+        && after is list && after.size() <= 20 && after.size() == before.size() + 1 && after.hasAll(before)
+        && after.toSet().size() == after.size() && added.size() == 1 && added[0] is map
+        && added[0].keys().hasOnly(['uid', 'name', 'at']) && added[0].uid == request.auth.uid && text(added[0].name, 100)
+        && ms(added[0].at) && added[0].at >= request.time.toMillis() - 300000 && added[0].at <= request.time.toMillis() + 300000;
+    }
+
+    function ackUpdate() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      return (before.status == 'open' && before.get('ackBy', '') == ''
+        && changed.hasOnly(['ackBy', 'ackByName', 'ackAt', 'status', 'ackOutcome', 'ackNote'])
+        && after.ackBy == request.auth.uid && after.ackAt == request.time && after.status == 'acknowledged' && text(after.ackByName, 100))
+        || (before.get('ackBy', '') == request.auth.uid && changed.hasOnly(['ackOutcome', 'ackNote']))
+        || seenUpdate();
+    }
+
+    function validUsage(d, date) {
+      return date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.keys().hasOnly(['date', 'cloudCalls', 'cloudFrames', 'cloudImageBytes'])
+        && d.keys().size() > 0
+        && (!('date' in d) || d.date == date)
+        && (!('cloudCalls' in d) || validCount(d.cloudCalls))
+        && (!('cloudFrames' in d) || validCount(d.cloudFrames))
+        && (!('cloudImageBytes' in d) || validCount(d.cloudImageBytes));
+    }
+
+    function validAiLog(d) {
+      return d.keys().hasOnly(['id', 'task', 'route', 'reason', 'result', 'latencyMs', 'imageBytes', 'at', 'ok', 'inputChars', 'rawJson'])
+        && validStepFields(d)
+        && (!('id' in d) || text(d.id, 128))
+        && 'ok' in d && d.ok is bool
+        && (!('inputChars' in d) || (d.inputChars is number && d.inputChars >= 0 && d.inputChars <= 100000))
+        && opt(d, 'rawJson', 2000);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid && validUser(request.resource.data)
+        && request.resource.data.homes.size() == 0 && request.resource.data.createdAt == request.time;
+      allow update: if signedIn() && request.auth.uid == uid && validUser(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName']);
+    }
+
+    match /homes/{h} {
+      allow read: if member(h);
+      // Home creation and deletion remain server-only via Cloud Functions.
+      allow update: if
+        (owner(h) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'timezone', 'settings', 'zones'])
+          && validHome(request.resource.data))
+        || (hub(h) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['privacyUntil'])
+          && validPrivacyUntil(request.resource.data) && validHomeCore(request.resource.data));
+
+      match /members/{uid} {
+        allow read: if member(h);
+        allow update: if member(h) && request.auth.uid == uid && validMember(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmTokens']);
+      }
+
+      match /contacts/{id} {
+        allow read: if owner(h);
+        allow create: if owner(h) && validContact(request.resource.data)
+          && request.resource.data.verified.telegram == false
+          && !('telegramChatId' in request.resource.data.channels);
+        allow update: if owner(h) && validContact(request.resource.data)
+          && telegramUnchanged(resource.data, request.resource.data);
+        allow delete: if owner(h);
+      }
+
+      match /rules/{id} {
+        allow read: if member(h);
+        allow create: if caregiver(h) && validRule(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if caregiver(h) && validRule(request.resource.data)
+          && validRuleUpdate(resource.data, request.resource.data);
+        allow delete: if caregiver(h) && !(resource.data.get('locked', false) == true);
+      }
+
+      match /alerts/{id} {
+        allow read: if member(h);
+        allow create: if hub(h) && validAlert(request.resource.data) && request.resource.data.serverAt == request.time
+          && request.resource.data.status == 'open' && request.resource.data.escalationLevel == 0
+          && !request.resource.data.keys().hasAny(['ackBy', 'ackAt', 'ackByName', 'ackOutcome', 'ackNote', 'alsoSeenBy', 'nextEscalationAt', 'notifiedAt', 'notifyErrors', 'resolvedAt', 'resolvedReason']);
+        allow update: if validAlert(request.resource.data) && ((caregiver(h) && ackUpdate())
+          || (hub(h) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'contextLine', 'decision', 'route', 'hasImage', 'resolvedAt', 'resolvedReason', 'sentLate'])
+            && (request.resource.data.status == resource.data.status
+                || (resource.data.status == 'open' && request.resource.data.status == 'auto_resolved')
+                || (resource.data.status == 'acknowledged' && request.resource.data.status == 'resolved'))));
+      }
+
+      match /notes/{id} {
+        allow read: if member(h);
+        allow create: if hub(h) && validNote(request.resource.data) && request.resource.data.serverAt == request.time;
+        allow update: if hub(h) && validNote(request.resource.data) && request.resource.data.serverAt == resource.data.serverAt
+          && request.resource.data.detectedAt == resource.data.detectedAt;
+      }
+
+      match /rollups/{id} {
+        allow read: if member(h);
+        allow create: if hub(h) && validRollup(request.resource.data);
+        allow update: if hub(h) && validRollup(request.resource.data) && request.resource.data.hourStart == resource.data.hourStart;
+      }
+
+      match /commands/{id} {
+        allow read: if member(h);
+        allow create: if caregiver(h) && validCommand(request.resource.data) && request.resource.data.from == request.auth.uid
+          && request.resource.data.status == 'pending' && request.resource.data.serverAt == request.time;
+        allow update: if hub(h) && validCommand(request.resource.data) && resource.data.status == 'pending'
+          && request.resource.data.status in ['done', 'failed']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      }
+
+      match /answers/{id} {
+        allow read: if member(h);
+        allow create: if hub(h) && validAnswer(request.resource.data)
+          && get(/databases/$(database)/documents/homes/$(h)/commands/$(id)).data.kind == 'ask';
+      }
+
+      match /hubStatus/{id} {
+        allow read: if member(h);
+        allow create, update: if hub(h) && id == 'current' && validStatus(request.resource.data)
+          && request.resource.data.lastBeatAt == request.time;
+      }
+
+      match /usage/{date} {
+        allow read: if member(h);
+        allow create: if hub(h) && validUsage(request.resource.data, date);
+        allow update: if hub(h) && validUsage(request.resource.data, date)
+          && (!('date' in resource.data) || ('date' in request.resource.data && request.resource.data.date == date))
+          && request.resource.data.get('cloudCalls', 0) >= resource.data.get('cloudCalls', 0)
+          && request.resource.data.get('cloudFrames', 0) >= resource.data.get('cloudFrames', 0)
+          && request.resource.data.get('cloudImageBytes', 0) >= resource.data.get('cloudImageBytes', 0);
+      }
+
+      match /aiLog/{id} {
+        allow read: if member(h);
+        allow create: if hub(h) && validAiLog(request.resource.data);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

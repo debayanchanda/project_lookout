@@ -1,0 +1,411 @@
+/**
+ * Video source adapters for Lookout Hub and Demo/Try views.
+ * Supports bundled demo clips, webcam (getUserMedia), local files, and go2rtc WebRTC.
+ */
+
+export type VideoSourceKind = 'clip' | 'webcam' | 'webrtc' | 'file';
+
+export interface DemoClip {
+  id: string;
+  label: string;
+  description: string;
+  url: string;
+  fallbackUrl?: string;
+  fixtureKey: string;
+  defaultClockHHMM: string;
+}
+
+export const DEMO_CLIPS: DemoClip[] = [
+  {
+    id: 'fall',
+    label: 'Fall in living room',
+    description: 'Walks across the room, falls rapidly, and stays on the floor.',
+    url: '/demos/fall.mp4',
+    fallbackUrl: '/demos/fall.webm',
+    fixtureKey: 'fall',
+    defaultClockHHMM: '14:02',
+  },
+  {
+    id: 'bend',
+    label: 'Bending to pick up',
+    description: 'Bends forward briefly to pick something up and stands back up.',
+    url: '/demos/bend.mp4',
+    fallbackUrl: '/demos/bend.webm',
+    fixtureKey: 'bend',
+    defaultClockHHMM: '10:15',
+  },
+  {
+    id: 'sit_floor',
+    label: 'Sitting on the floor',
+    description: 'Lowers gently onto the floor and sits upright.',
+    url: '/demos/sit_floor.mp4',
+    fallbackUrl: '/demos/sit_floor.webm',
+    fixtureKey: 'sit_floor',
+    defaultClockHHMM: '11:30',
+  },
+  {
+    id: 'help_hold',
+    label: 'Help gesture',
+    description: 'Holds both hands raised above shoulders and head for 3 seconds.',
+    url: '/demos/help_hold.mp4',
+    fallbackUrl: '/demos/help_hold.webm',
+    fixtureKey: 'help_hold',
+    defaultClockHHMM: '15:40',
+  },
+  {
+    id: 'leave_return',
+    label: 'Leave and return',
+    description: 'Exits the room through the doorway and returns shortly after.',
+    url: '/demos/leave_return.mp4',
+    fallbackUrl: '/demos/leave_return.webm',
+    fixtureKey: 'leave_return',
+    defaultClockHHMM: '16:15',
+  },
+  {
+    id: 'two_people',
+    label: 'Two people (one falls)',
+    description: 'Two people in view; one falls while the other stays standing.',
+    url: '/demos/two_people.mp4',
+    fallbackUrl: '/demos/two_people.webm',
+    fixtureKey: 'two_people',
+    defaultClockHHMM: '13:20',
+  },
+];
+
+export interface VideoSourceHandle {
+  stop(): void;
+  kind: VideoSourceKind;
+  pc?: RTCPeerConnection;
+}
+
+function resetVideoElement(video: HTMLVideoElement): void {
+  try {
+    video.pause();
+  } catch {
+    // ignore
+  }
+  const existingStream = video.srcObject as MediaStream | null;
+  if (existingStream && typeof existingStream.getTracks === 'function') {
+    for (const track of existingStream.getTracks()) {
+      track.stop();
+    }
+  }
+  video.srcObject = null;
+  video.removeAttribute('src');
+  if (typeof video.load === 'function') {
+    try {
+      video.load();
+    } catch {
+      // ignore in jsdom
+    }
+  }
+}
+
+function loadVideoUrl(
+  video: HTMLVideoElement,
+  url: string,
+  fallbackUrl?: string,
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let triedFallback = false;
+
+    const cleanup = () => {
+      video.removeEventListener('loadeddata', onReady);
+      video.removeEventListener('canplay', onReady);
+      video.removeEventListener('error', onError);
+    };
+
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+
+    const onError = () => {
+      if (!triedFallback && fallbackUrl && fallbackUrl !== url) {
+        triedFallback = true;
+        video.src = fallbackUrl;
+        video.load();
+        return;
+      }
+      cleanup();
+      reject(new Error(`Could not load video clip from ${triedFallback ? fallbackUrl : url}.`));
+    };
+
+    video.addEventListener('loadeddata', onReady, { once: true });
+    video.addEventListener('canplay', onReady, { once: true });
+    video.addEventListener('error', onError);
+
+    video.muted = true;
+    video.playsInline = true;
+    video.loop = false;
+    video.crossOrigin = 'anonymous';
+    video.src = url;
+    if (typeof video.load === 'function') {
+      video.load();
+    }
+  });
+}
+
+function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 1500): Promise<void> {
+  if (pc.iceGatheringState === 'complete') {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      pc.removeEventListener('icegatheringstatechange', onState);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onState = () => {
+      if (pc.iceGatheringState === 'complete') {
+        finish();
+      }
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    pc.addEventListener('icegatheringstatechange', onState);
+  });
+}
+
+function isLocalHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '[::1]' ||
+    hostname === '::1'
+  );
+}
+
+/**
+ * Connects a <video> element to a go2rtc WebRTC stream via SDP offer/answer
+ * (go2rtc `/api/webrtc?src=...` or standard WHEP POST `application/sdp`).
+ */
+export async function openWebRtcSource(
+  video: HTMLVideoElement,
+  url: string,
+): Promise<{ stop(): void; pc: RTCPeerConnection }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid camera WebRTC URL: "${url}". Expected e.g. http://localhost:1984/api/webrtc?src=camera`);
+  }
+
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.protocol === 'https:' &&
+    parsed.protocol === 'http:' &&
+    !isLocalHostname(parsed.hostname)
+  ) {
+    throw new Error(
+      'Browsers block HTTP LAN camera URLs from an HTTPS page (mixed content). Run go2rtc on this Hub computer and connect via http://localhost:1984/api/webrtc?src=...',
+    );
+  }
+
+  if (typeof RTCPeerConnection === 'undefined') {
+    throw new Error('WebRTC is not supported in this browser.');
+  }
+
+  resetVideoElement(video);
+
+  const pc = new RTCPeerConnection({
+    iceServers: isLocalHostname(parsed.hostname)
+      ? []
+      : [{ urls: 'stun:stun.l.google.com:19302' }],
+  });
+
+  let stopped = false;
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    try {
+      pc.ontrack = null;
+      pc.close();
+    } catch {
+      // ignore
+    }
+    resetVideoElement(video);
+  };
+
+  try {
+    pc.addTransceiver('video', { direction: 'recvonly' });
+
+    pc.ontrack = (ev) => {
+      if (stopped) return;
+      const stream = ev.streams?.[0] ?? new MediaStream([ev.track]);
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      void video.play().catch(() => {
+        // Autoplay may wait for user interaction; caller can resume.
+      });
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await waitForIceGathering(pc, 1500);
+
+    const localSdp = pc.localDescription?.sdp ?? offer.sdp ?? '';
+    let response: Response;
+    try {
+      response = await fetch(parsed.toString(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/sdp',
+          Accept: 'application/sdp, application/json, text/plain',
+        },
+        body: localSdp,
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `Could not reach go2rtc at ${parsed.origin}. Check that go2rtc is running locally with api.origin="*" and that Chrome Private Network Access is allowed (${detail}).`,
+      );
+    }
+
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new Error('Camera login failed or unauthorized (HTTP ' + response.status + '). Check go2rtc camera credentials.');
+      }
+      if (response.status === 404) {
+        throw new Error(`Camera stream not found at ${parsed.pathname}${parsed.search} (HTTP 404). Check the stream name in go2rtc.yaml.`);
+      }
+      throw new Error(`go2rtc WebRTC handshake failed with HTTP ${response.status}.`);
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    const bodyText = await response.text();
+    let answerSdp = bodyText.trim();
+
+    if (contentType.includes('application/json') || answerSdp.startsWith('{')) {
+      try {
+        const parsedJson = JSON.parse(answerSdp) as { sdp?: string; value?: string };
+        if (typeof parsedJson.sdp === 'string') {
+          answerSdp = parsedJson.sdp;
+        } else if (typeof parsedJson.value === 'string') {
+          answerSdp = parsedJson.value;
+        }
+      } catch {
+        // keep raw text
+      }
+    }
+
+    if (!answerSdp.includes('v=0')) {
+      throw new Error('go2rtc returned an unexpected WebRTC answer (missing SDP session description).');
+    }
+
+    if (stopped) {
+      return { stop, pc };
+    }
+
+    await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+    return { stop, pc };
+  } catch (err) {
+    stop();
+    throw err;
+  }
+}
+
+/**
+ * Opens a video source and attaches it to the supplied <video> element.
+ */
+export async function openSource(
+  video: HTMLVideoElement,
+  kind: VideoSourceKind,
+  arg?: string | File,
+): Promise<VideoSourceHandle> {
+  resetVideoElement(video);
+
+  switch (kind) {
+    case 'clip': {
+      const clipArg = typeof arg === 'string' && arg.length > 0 ? arg : DEMO_CLIPS[0].id;
+      const matchedClip = DEMO_CLIPS.find(
+        (c) => c.id === clipArg || c.url === clipArg || c.fallbackUrl === clipArg,
+      );
+      const primaryUrl = matchedClip ? matchedClip.url : clipArg;
+      const fallbackUrl = matchedClip?.fallbackUrl;
+
+      await loadVideoUrl(video, primaryUrl, fallbackUrl);
+      try {
+        await video.play();
+      } catch {
+        // Video is loaded and muted; caller or user gesture can trigger play if blocked.
+      }
+      return {
+        kind: 'clip',
+        stop: () => resetVideoElement(video),
+      };
+    }
+
+    case 'webcam': {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Webcam access (getUserMedia) is not available in this browser.');
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      try {
+        await video.play();
+      } catch {
+        // ignore if autoplay deferred
+      }
+      return {
+        kind: 'webcam',
+        stop: () => {
+          for (const track of stream.getTracks()) {
+            track.stop();
+          }
+          resetVideoElement(video);
+        },
+      };
+    }
+
+    case 'file': {
+      if (!(arg instanceof Blob)) {
+        throw new Error('A local video File is required for source kind "file".');
+      }
+      const objectUrl = URL.createObjectURL(arg);
+      try {
+        await loadVideoUrl(video, objectUrl);
+        try {
+          await video.play();
+        } catch {
+          // ignore if autoplay deferred
+        }
+      } catch (err) {
+        URL.revokeObjectURL(objectUrl);
+        throw err;
+      }
+      let revoked = false;
+      return {
+        kind: 'file',
+        stop: () => {
+          resetVideoElement(video);
+          if (!revoked) {
+            revoked = true;
+            URL.revokeObjectURL(objectUrl);
+          }
+        },
+      };
+    }
+
+    case 'webrtc': {
+      if (typeof arg !== 'string' || !arg.trim()) {
+        throw new Error('A go2rtc WebRTC URL is required for source kind "webrtc".');
+      }
+      const handle = await openWebRtcSource(video, arg.trim());
+      return {
+        kind: 'webrtc',
+        pc: handle.pc,
+        stop: handle.stop,
+      };
+    }
+  }
+}
