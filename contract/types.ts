@@ -1,5 +1,5 @@
 /**
- * Shared contract types: Web Hub <-> Mobile apps <-> Firebase.
+ * Lookout shared contract types: Web Hub <-> Mobile apps <-> Firebase.
  * Version 1.0 (2026-11-29). See CONTRACT.md for rules. Additive changes only.
  *
  * Conventions:

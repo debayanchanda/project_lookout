@@ -1,4 +1,4 @@
-# Start here (mobile builder)
+# Lookout: start here (mobile builder)
 
 You're building the Android/iOS app in parallel with the web Hub. Read in this order (about 30 min):
 

@@ -1,4 +1,4 @@
-# Family Safety Monitor (Web) Implementation Plan
+# Lookout (Web) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -20,7 +20,7 @@
 - Priority queue limits (§8.3): P0 fall 4 s, P1 visual rule 8 s, P2 ask 6 s, P3 compile 10 s, P4 note 30 s (then drop), P5 summary none. Timeouts: on-device 15 s, cloud 20 s; max 3 concurrent cloud calls.
 - Copy strings exactly as §18.14. English only. Disclaimer text exactly as §1.1 in footer, onboarding, README.
 - Durations use `performance.now()` (injected `Clock`); stored times use `detectedAt` (epoch ms) + `serverAt` (serverTimestamp); display in `homes.timezone`.
-- No secrets, production keys or PII in the repo. License Apache-2.0. Node 20.
+- No secrets, production keys or PII in the repo. License AGPL-3.0 (LICENSE already in the repo; do not replace it). Product name "Lookout" in UI, README, page titles. Node 20.
 - Freeze Mon Nov 30 22:00 IST; hard deadline Dec 1 03:30 IST.
 
 ## Review Focus
@@ -37,7 +37,7 @@
 ### Task 0: Scaffold, Firebase init, CI-free test setup
 
 **Files:**
-- Create: `package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/data/firebase.ts`, `src/ui/Disclaimer.tsx`, `.env.example`, `.gitignore`, `LICENSE` (Apache-2.0), `firebase.json`, `.firebaserc`, `vitest.setup.ts`
+- Create: `package.json`, `vite.config.ts`, `tsconfig.json`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/data/firebase.ts`, `src/ui/Disclaimer.tsx`, `.env.example`, `firebase.json`, `.firebaserc`, `vitest.setup.ts`
 - Test: `src/App.test.tsx`
 
 **Interfaces:**

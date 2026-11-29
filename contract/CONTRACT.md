@@ -1,4 +1,4 @@
-# Shared Contract: Web Hub ↔ Mobile Apps ↔ Firebase
+# Lookout: Shared Contract (Web Hub ↔ Mobile Apps ↔ Firebase)
 
 > **Version:** 1.0 (Nov 29, 2026)
 > **Owners:** web builder + mobile builder. **Both must agree before any change.**

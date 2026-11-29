@@ -1,4 +1,4 @@
-# Family Safety Monitor: Hybrid AI Design Spec (v2, detailed)
+# Lookout: Hybrid AI Design Spec (v2, detailed)
 
 > **Status:** Draft for review, Nov 29, 2026
 > **Event:** #BuildHybridAI 2026 (Firebase AI Logic, Devpost)
@@ -20,7 +20,7 @@ An **adult child worried about a parent who lives alone**. The fear: Mum falls, 
 - **Medical alert pendants:** only work if worn and pressed; useless if the person is unconscious or confused.
 - **Watching a feed yourself:** nobody can do that all day.
 
-**Product:** a home safety assistant that watches an existing home camera (e.g. a Tapo CCTV), understands what is happening, alerts the family when something is wrong, and lets them ask plain-English questions about the day, **without storing or uploading video.**
+**Product: Lookout**, a home safety assistant that watches an existing home camera (e.g. a Tapo CCTV), understands what is happening, alerts the family when something is wrong, and lets them ask plain-English questions about the day, **without storing or uploading video.**
 
 > **Disclaimer (UI footer, onboarding, README, Devpost):** "A family safety and awareness assistant. Not a medical device. It does not contact emergency services. If someone is in danger, call your local emergency number."
 
@@ -70,7 +70,7 @@ An **adult child worried about a parent who lives alone**. The fear: Mum falls, 
 | Must use **Firebase AI Logic** hybrid inference; Web on-device = **Gemini Nano 4 in Chrome via Firebase AI Logic**; Android = Gemini Nano 4 via Firebase AI Logic; iOS = Apple Foundation Models via Firebase AI Logic | All inference goes through `firebase/ai` (web) and the Firebase Android/iOS SDKs. **Never call Chrome's `LanguageModel` or Apple's `FoundationModels` directly for inference.** Availability checks are allowed |
 | **App Check required** (debug tokens accepted) | reCAPTCHA Enterprise on web, Play Integrity / App Attest on mobile, debug tokens in dev |
 | Encouraged: Firestore, Auth, Remote Config | All three are used (§11–12) |
-| Public GitHub repo, **OSS license visible in About** (Apache preferred), AI Logic **imported and called at runtime** | Apache-2.0; `src/ai/` is obvious; no production keys, secrets or PII committed |
+| Public GitHub repo, **OSS license visible in About** (Apache preferred), AI Logic **imported and called at runtime** | **AGPL-3.0** (already in the repo; any OSS license is allowed); `src/ai/` is obvious; no production keys, secrets or PII committed |
 | Video ≤ 3:00, public YouTube, English, **shows it working on each claimed platform** | Script in §23 |
 | Hosted demo "highly encouraged"; free and unrestricted **until judging ends Dec 16** | Firebase Hosting; quota must last through Dec 16 (§8.9) |
 | Judges may judge **only** from video + description | Video and README carry most of the weight |
@@ -970,7 +970,7 @@ Each failure has a documented fallback in §25.
 3. Alerts written to Firestore per contract, incl. alert image to Storage (unblocks teammate push).
 4. Activity notes (event-driven + heartbeat + merge) and Ask with chips over seeded notes.
 5. Guided **Run demo** with email/chat previews.
-6. Hosting, App Check, disclaimer, README, Apache-2.0.
+6. Hosting, App Check, disclaimer, README, AGPL-3.0 license badge.
 
 **P1: if P0 is done by Mon midday IST**
 7. Caregiver portal: alerts, acknowledge, privacy switch, pairing code/QR.
@@ -1039,7 +1039,7 @@ Component/state structure, styling, exact prompts, cloud model names, threshold 
 3. Whether the teammate builds `onAlertWrite` (FCM) or the web builder does.
 
 ## 28. Submission checklist
-- [ ] Public repo, Apache-2.0 visible in About, no secrets/PII, `.env.example` only.
+- [ ] Public repo, AGPL-3.0 visible in About, no secrets/PII, `.env.example` only.
 - [ ] `firebase/ai` imported and called at runtime (`src/ai/`), plus Android/iOS AI Logic calls in the mobile code.
 - [ ] Hosted URL with Run demo, working through Dec 16; budget alert set.
 - [ ] YouTube video ≤ 3:00, English, shows web + each claimed mobile platform working on-device.
