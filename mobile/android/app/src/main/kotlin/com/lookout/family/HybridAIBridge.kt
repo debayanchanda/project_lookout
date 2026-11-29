@@ -2,11 +2,17 @@ package com.lookout.family
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import com.google.firebase.Firebase
+import com.google.firebase.ai.InferenceMode
+import com.google.firebase.ai.InferenceSource
+import com.google.firebase.ai.OnDeviceConfig
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.ondevice.DownloadStatus
+import com.google.firebase.ai.ondevice.FirebaseAIOnDevice
+import com.google.firebase.ai.ondevice.OnDeviceModelStatus
 import com.google.firebase.ai.type.GenerativeBackend
-import com.google.firebase.ai.type.InferenceMode
-import com.google.firebase.ai.type.OnDeviceConfig
+import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.content
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -24,20 +30,29 @@ import org.json.JSONObject
 /**
  * Native Android Firebase AI Logic Hybrid Inference bridge for Lookout.
  *
- * Uses official com.google.firebase:firebase-ai + firebase-ai-ondevice (Gemini Nano 4 via AICore)
- * with explicit on-device / cloud routing and honest source attribution.
+ * Uses official com.google.firebase:firebase-ai + firebase-ai-ondevice (Gemini Nano via AICore /
+ * ML Kit Prompt API) with real OnDeviceModelStatus checks, background model download/warm-up,
+ * and native InferenceMode.PREFER_ON_DEVICE + response.inferenceSource attribution.
  */
+@OptIn(PublicPreviewAPI::class)
 class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHandler {
 
     companion object {
+        private const val TAG = "LookoutHybridAI"
         const val CHANNEL_NAME = "com.lookout.family/hybrid_ai"
         private val TIME_REGEX = Regex("\\b\\d{2}:\\d{2}\\b")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile
+    private var downloadStarted = false
 
     fun register(messenger: BinaryMessenger) {
         MethodChannel(messenger, CHANNEL_NAME).setMethodCallHandler(this)
+        // Kick off early status check / download so Gemini Nano is ready before first user tap.
+        scope.launch(Dispatchers.IO) {
+            runCatching { prepareOnDeviceModelIfNeeded() }
+        }
     }
 
     fun dispose() {
@@ -53,17 +68,60 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
         }
     }
 
+    private suspend fun prepareOnDeviceModelIfNeeded(): Pair<String, String> {
+        return try {
+            when (FirebaseAIOnDevice.checkStatus()) {
+                OnDeviceModelStatus.AVAILABLE -> {
+                    "ready" to "Gemini Nano is ready on this Android device (AICore)"
+                }
+
+                OnDeviceModelStatus.DOWNLOADABLE -> {
+                    startBackgroundDownloadOnce()
+                    "downloading" to "Gemini Nano is supported and downloading in the background via AICore"
+                }
+
+                OnDeviceModelStatus.DOWNLOADING -> {
+                    "downloading" to "Gemini Nano is downloading via AICore"
+                }
+
+                else -> {
+                    "unavailable" to "On-device Gemini Nano is unavailable on this Android device; using Cloud Gemini fallback"
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "On-device status check failed: ${t.message}")
+            "unavailable" to (t.message ?: "On-device AI unavailable on this device")
+        }
+    }
+
+    private fun startBackgroundDownloadOnce() {
+        if (downloadStarted) return
+        downloadStarted = true
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                FirebaseAIOnDevice.download().collect { dl ->
+                    when (dl) {
+                        is DownloadStatus.DownloadStarted ->
+                            Log.i(TAG, "Gemini Nano download started (${dl.bytesToDownload} bytes)")
+                        is DownloadStatus.DownloadCompleted ->
+                            Log.i(TAG, "Gemini Nano download completed")
+                        is DownloadStatus.DownloadFailed -> {
+                            Log.w(TAG, "Gemini Nano download failed: $dl")
+                            downloadStarted = false
+                        }
+                        else -> Unit
+                    }
+                }
+            }.onFailure {
+                downloadStarted = false
+            }
+        }
+    }
+
     private fun handleCheckAvailability(result: MethodChannel.Result) {
         scope.launch {
             val (status, reason) = withContext(Dispatchers.IO) {
-                try {
-                    // Class presence only confirms the SDK is bundled; actual Gemini Nano
-                    // readiness is verified when AICore/ML Kit completes model download.
-                    Class.forName("com.google.firebase.ai.ondevice.FirebaseAIOnDevice")
-                    "downloading" to "Gemini Nano requires AICore model verification on a supported Android device"
-                } catch (_: Throwable) {
-                    "unavailable" to "On-device AI SDK unavailable on this device"
-                }
+                prepareOnDeviceModelIfNeeded()
             }
             result.success(
                 mapOf(
@@ -106,6 +164,12 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
         }
     }
 
+    private fun toInferenceMode(mode: String): InferenceMode = when (mode) {
+        "only_on_device" -> InferenceMode.ONLY_ON_DEVICE
+        "only_in_cloud" -> InferenceMode.ONLY_IN_CLOUD
+        else -> InferenceMode.PREFER_ON_DEVICE
+    }
+
     private suspend fun executeHybridRuleCompile(
         mode: String,
         systemInstruction: String,
@@ -113,47 +177,44 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
         cloudModel: String,
         timeoutMs: Long
     ): Map<String, Any?> {
-        suspend fun runRaw(inferenceMode: InferenceMode, sourceLabel: String, modelLabel: String): Map<String, Any?> {
-            val start = SystemClock.elapsedRealtime()
-            return try {
-                val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
-                    modelName = cloudModel,
-                    systemInstruction = content { text(systemInstruction) },
-                    onDeviceConfig = OnDeviceConfig(mode = inferenceMode)
-                )
-                val text = withTimeout(timeoutMs) { model.generateContent(prompt).text ?: "{}" }
-                mapOf(
-                    "ok" to true,
-                    "rawJson" to text,
-                    "source" to sourceLabel,
-                    "latencyMs" to (SystemClock.elapsedRealtime() - start).toInt(),
-                    "modelName" to modelLabel,
-                    "escalationReason" to null,
-                    "error" to null
-                )
-            } catch (t: Throwable) {
-                mapOf(
-                    "ok" to false,
-                    "rawJson" to "",
-                    "source" to sourceLabel,
-                    "latencyMs" to (SystemClock.elapsedRealtime() - start).toInt(),
-                    "modelName" to modelLabel,
-                    "escalationReason" to "no_on_device",
-                    "error" to (t.message ?: "unavailable")
-                )
-            }
-        }
-
-        return when (mode) {
-            "only_on_device" -> runRaw(InferenceMode.ONLY_ON_DEVICE, "on_device", "gemini_nano")
-            "only_in_cloud" -> runRaw(InferenceMode.ONLY_IN_CLOUD, "in_cloud", cloudModel)
-            else -> {
-                val local = runRaw(InferenceMode.ONLY_ON_DEVICE, "on_device", "gemini_nano")
-                if (local["ok"] == true) local else {
-                    val cloud = runRaw(InferenceMode.ONLY_IN_CLOUD, "in_cloud", cloudModel)
-                    if (cloud["ok"] == true) cloud + ("escalationReason" to "no_on_device") else cloud
+        val inferenceMode = toInferenceMode(mode)
+        val start = SystemClock.elapsedRealtime()
+        return try {
+            val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                modelName = cloudModel,
+                systemInstruction = content { text(systemInstruction) },
+                onDeviceConfig = OnDeviceConfig(mode = inferenceMode)
+            )
+            val response = withTimeout(timeoutMs) { model.generateContent(prompt) }
+            val usedOnDevice = response.inferenceSource == InferenceSource.ON_DEVICE
+            val sourceLabel = if (usedOnDevice) "on_device" else "in_cloud"
+            val escalationReason =
+                if (inferenceMode == InferenceMode.PREFER_ON_DEVICE && !usedOnDevice) {
+                    "no_on_device"
+                } else {
+                    null
                 }
-            }
+            mapOf(
+                "ok" to true,
+                "rawJson" to (response.text ?: "{}"),
+                "source" to sourceLabel,
+                "latencyMs" to (SystemClock.elapsedRealtime() - start).toInt(),
+                "modelName" to (if (usedOnDevice) "gemini_nano" else cloudModel),
+                "escalationReason" to escalationReason,
+                "error" to null
+            )
+        } catch (t: Throwable) {
+            val fallbackSource =
+                if (inferenceMode == InferenceMode.ONLY_IN_CLOUD) "in_cloud" else "on_device"
+            mapOf(
+                "ok" to false,
+                "rawJson" to "",
+                "source" to fallbackSource,
+                "latencyMs" to (SystemClock.elapsedRealtime() - start).toInt(),
+                "modelName" to (if (fallbackSource == "on_device") "gemini_nano" else cloudModel),
+                "escalationReason" to classifyFailure(t),
+                "error" to (t.message ?: "unavailable")
+            )
         }
     }
 
@@ -164,70 +225,7 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
         cloudModel: String,
         timeoutMs: Long
     ): Map<String, Any?> {
-        return when (mode) {
-            "only_on_device" -> runSingleRoute(
-                inferenceMode = InferenceMode.ONLY_ON_DEVICE,
-                sourceLabel = "on_device",
-                modelLabel = "gemini_nano",
-                systemInstruction = systemInstruction,
-                prompt = prompt,
-                cloudModel = cloudModel,
-                timeoutMs = timeoutMs
-            )
-
-            "only_in_cloud" -> runSingleRoute(
-                inferenceMode = InferenceMode.ONLY_IN_CLOUD,
-                sourceLabel = "in_cloud",
-                modelLabel = cloudModel,
-                systemInstruction = systemInstruction,
-                prompt = prompt,
-                cloudModel = cloudModel,
-                timeoutMs = timeoutMs
-            )
-
-            else -> {
-                // Explicit prefer_on_device: try on-device first so source attribution is 100% honest,
-                // then escalate to cloud Gemini via Firebase AI Logic if unavailable or failed.
-                val localAttempt = runSingleRoute(
-                    inferenceMode = InferenceMode.ONLY_ON_DEVICE,
-                    sourceLabel = "on_device",
-                    modelLabel = "gemini_nano",
-                    systemInstruction = systemInstruction,
-                    prompt = prompt,
-                    cloudModel = cloudModel,
-                    timeoutMs = timeoutMs
-                )
-                if (localAttempt["ok"] == true) {
-                    localAttempt
-                } else {
-                    val cloudAttempt = runSingleRoute(
-                        inferenceMode = InferenceMode.ONLY_IN_CLOUD,
-                        sourceLabel = "in_cloud",
-                        modelLabel = cloudModel,
-                        systemInstruction = systemInstruction,
-                        prompt = prompt,
-                        cloudModel = cloudModel,
-                        timeoutMs = timeoutMs
-                    )
-                    if (cloudAttempt["ok"] == true) {
-                        cloudAttempt + ("escalationReason" to (localAttempt["escalationReason"] ?: "no_on_device"))
-                    } else {
-                        cloudAttempt
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun runSingleRoute(
-        inferenceMode: InferenceMode,
-        sourceLabel: String,
-        modelLabel: String,
-        systemInstruction: String,
-        prompt: String,
-        cloudModel: String,
-        timeoutMs: Long
-    ): Map<String, Any?> {
+        val inferenceMode = toInferenceMode(mode)
         val start = SystemClock.elapsedRealtime()
         return try {
             val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
@@ -235,11 +233,17 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
                 systemInstruction = content { text(systemInstruction) },
                 onDeviceConfig = OnDeviceConfig(mode = inferenceMode)
             )
-            val text = withTimeout(timeoutMs) {
-                model.generateContent(prompt).text ?: ""
-            }
+            val response = withTimeout(timeoutMs) { model.generateContent(prompt) }
             val latencyMs = (SystemClock.elapsedRealtime() - start).toInt()
-            val parsed = parseAskOutput(text)
+            val usedOnDevice = response.inferenceSource == InferenceSource.ON_DEVICE
+            val sourceLabel = if (usedOnDevice) "on_device" else "in_cloud"
+            val escalationReason =
+                if (inferenceMode == InferenceMode.PREFER_ON_DEVICE && !usedOnDevice) {
+                    "no_on_device"
+                } else {
+                    null
+                }
+            val parsed = parseAskOutput(response.text ?: "")
             mapOf(
                 "ok" to true,
                 "answer" to parsed.answer,
@@ -247,28 +251,34 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
                 "confidence" to parsed.confidence,
                 "source" to sourceLabel,
                 "latencyMs" to latencyMs,
-                "modelName" to modelLabel,
-                "escalationReason" to null,
+                "modelName" to (if (usedOnDevice) "gemini_nano" else cloudModel),
+                "escalationReason" to escalationReason,
                 "error" to null
             )
         } catch (t: Throwable) {
             val latencyMs = (SystemClock.elapsedRealtime() - start).toInt()
-            val reason = when {
-                t.message?.contains("timeout", ignoreCase = true) == true -> "on_device_busy"
-                t.message?.contains("token", ignoreCase = true) == true -> "too_long"
-                else -> "no_on_device"
-            }
+            val fallbackSource =
+                if (inferenceMode == InferenceMode.ONLY_IN_CLOUD) "in_cloud" else "on_device"
             mapOf(
                 "ok" to false,
                 "answer" to "",
                 "noteTimes" to emptyList<String>(),
                 "confidence" to "not_found",
-                "source" to sourceLabel,
+                "source" to fallbackSource,
                 "latencyMs" to latencyMs,
-                "modelName" to modelLabel,
-                "escalationReason" to reason,
+                "modelName" to (if (fallbackSource == "on_device") "gemini_nano" else cloudModel),
+                "escalationReason" to classifyFailure(t),
                 "error" to (t.message ?: "unavailable")
             )
+        }
+    }
+
+    private fun classifyFailure(t: Throwable): String {
+        val msg = t.message.orEmpty()
+        return when {
+            msg.contains("timeout", ignoreCase = true) -> "on_device_busy"
+            msg.contains("token", ignoreCase = true) -> "too_long"
+            else -> "no_on_device"
         }
     }
 
@@ -280,7 +290,6 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
 
     private fun parseAskOutput(raw: String): ParsedAsk {
         val trimmed = raw.trim()
-        // Attempt JSON parse (stripping markdown fences if present)
         val jsonText = trimmed
             .removePrefix("```json")
             .removePrefix("```")
@@ -301,7 +310,8 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
                     }
                 }
                 val confRaw = obj.optString("confidence", "not_found")
-                val conf = if (confRaw in listOf("found", "partial", "not_found")) confRaw else "not_found"
+                val conf =
+                    if (confRaw in listOf("found", "partial", "not_found")) confRaw else "not_found"
                 if (answer.isNotEmpty()) {
                     return ParsedAsk(answer, times.distinct(), conf)
                 }
