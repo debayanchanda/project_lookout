@@ -57,7 +57,10 @@ AskContextResult buildAskContext({
           final end = formatHomeHhMm(n.untilAtMs, homeTimezone);
           final rangeStr = start == end ? start : '$start–$end';
           final zone = (n.zone == null || n.zone!.isEmpty) ? 'home' : n.zone!;
-          final detail = n.summary.isNotEmpty ? n.summary : n.activity;
+          final base = n.summary.isNotEmpty ? n.summary : n.activity;
+          final extra = n.details?.toContextText() ?? '';
+          final who = n.personName == null ? '' : '${n.personName}: ';
+          final detail = extra.isEmpty ? '$who$base' : '$who$base ($extra)';
           buf.writeln('$rangeStr | $zone | $detail | ${n.concern}');
         }
       }

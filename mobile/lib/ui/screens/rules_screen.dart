@@ -306,6 +306,9 @@ class RulesScreen extends StatelessWidget {
                                   text: r.compiled.clauses.first.schedule
                                       .displayLabel,
                                 ),
+                                for (final q
+                                    in r.compiled.clauses.first.qualifiers)
+                                  _SmallTag(icon: Icons.tune_rounded, text: q),
                               ],
                               RouteBadge(
                                 source: r.compiled.source,

@@ -71,24 +71,75 @@ class RuleClauseDraft {
     required this.schedule,
     this.durationMin,
     this.visualQuestion,
+    this.activityKind,
+    this.posture,
+    this.countOp,
+    this.countN,
+    this.person,
   });
 
   final String eventType;
+
+  /// Only for this enrolled person (face recognition name); null = anyone.
+  final String? person;
   final String? zoneName;
   final RuleScheduleDraft schedule;
   final int? durationMin;
   final String? visualQuestion;
 
+  /// For event_type 'activity', e.g. 'eating_or_drinking'.
+  final String? activityKind;
+
+  /// For event_type 'posture', e.g. 'lying', 'reclining'.
+  final String? posture;
+
+  /// Counting: 'track' | 'more_than' | 'at_least' | 'fewer_than' (null = alert on each match).
+  final String? countOp;
+  final int? countN;
+
   String get eventDisplayLabel => switch (eventType) {
         'person_present' => 'Person present',
-        'zone_entry' => 'Enters zone',
-        'zone_exit' => 'Leaves zone',
+        'zone_entry' => 'Enters area',
+        'zone_exit' => 'Leaves area',
         'possible_fall' => 'Possible fall',
         'help_gesture' => 'Help gesture',
         'absence' => 'Not seen (Absence)',
         'still_too_long' => 'No movement',
+        'zone_dwell' => 'Stays in area',
+        'left_through' => 'Goes through (out of view)',
+        'arrived_through' => 'Comes back through',
+        'activity' => 'Activity',
+        'posture' => 'Posture',
+        'zone_empty' => 'Area unattended',
+        'visual_check' => 'AI-checked activity',
         _ => eventType.replaceAll('_', ' '),
       };
+
+  /// Extra conditions as short phrases, e.g. ["lying", "120+ min", "Alert when more than 4 each day"].
+  List<String> get qualifiers {
+    final out = <String>[];
+    if (person != null) out.add('only $person');
+    if (activityKind != null) out.add(activityKind!.replaceAll('_', ' '));
+    if (eventType == 'visual_check' && visualQuestion != null) out.add('asks: “$visualQuestion”');
+    if (posture != null) out.add(posture!);
+    if (durationMin != null) {
+      out.add(eventType == 'left_through'
+          ? 'not back within $durationMin min'
+          : '$durationMin+ min');
+    }
+    final per = schedule.allDay ? 'each day' : 'each time window';
+    switch (countOp) {
+      case 'track':
+        out.add('Count $per (no alert)');
+      case 'more_than':
+        out.add('Alert when more than $countN $per');
+      case 'at_least':
+        out.add('Alert at $countN $per');
+      case 'fewer_than':
+        out.add('Alert if fewer than $countN by the end of ${schedule.allDay ? 'the day' : 'the window'}');
+    }
+    return out;
+  }
 
   Map<String, dynamic> toMap() => {
         'event_type': eventType,
@@ -96,6 +147,10 @@ class RuleClauseDraft {
         'schedule': schedule.toMap(),
         'duration_min': durationMin,
         'visual_question': visualQuestion,
+        'activity_kind': activityKind,
+        'posture': posture,
+        'count': countOp == null ? null : {'op': countOp, 'n': countN},
+        'person': person,
       };
 
   factory RuleClauseDraft.fromMap(Map<String, dynamic> map) {
@@ -112,8 +167,44 @@ class RuleClauseDraft {
       visualQuestion: (map['visual_question'] as String?)?.trim().isEmpty == true
           ? null
           : (map['visual_question'] as String?)?.trim(),
+      activityKind: (map['activity_kind'] as String?)?.trim().toLowerCase(),
+      posture: (map['posture'] as String?)?.trim().toLowerCase(),
+      countOp: map['count'] is Map ? (map['count']['op'] as String?) : null,
+      countN: map['count'] is Map ? (map['count']['n'] as num?)?.toInt() : null,
+      person: (map['person'] as String?)?.trim().isEmpty == true
+          ? null
+          : (map['person'] as String?)?.trim(),
     );
   }
+}
+
+/// Resolves a spoken area name to a drawn area, like the web hub's `resolveAreaName`:
+/// exact, then same words ignoring case/plurals/"the", then a unique area containing
+/// the words ("bathroom" -> "bathroom door"). Returns null with candidates when ambiguous.
+({String? match, List<String> candidates}) resolveAreaName(String name, List<String> areas) {
+  String key(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'[_\-]+'), ' ')
+      .replaceAll(RegExp(r'[^a-z0-9 ]+'), '')
+      .replaceAll(RegExp(r'\b(the|my|her|his|their|area|zone|box)\b'), ' ')
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .map((w) => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.substring(0, w.length - 1) : w)
+      .join(' ');
+  for (final a in areas) {
+    if (a.trim().toLowerCase() == name.trim().toLowerCase()) return (match: a, candidates: [a]);
+  }
+  final k = key(name);
+  if (k.isEmpty) return (match: null, candidates: const <String>[]);
+  final same = areas.where((a) => key(a) == k).toList();
+  if (same.length == 1) return (match: same.first, candidates: same);
+  final words = k.split(' ');
+  final containing = areas.where((a) {
+    final zw = key(a).split(' ');
+    return words.every(zw.contains) || zw.every(words.contains);
+  }).toList();
+  if (containing.length == 1) return (match: containing.first, candidates: containing);
+  return (match: null, candidates: containing);
 }
 
 class CompiledRuleResult {
@@ -214,14 +305,40 @@ class RuleCompiler {
     'help_gesture',
     'absence',
     'still_too_long',
+    'zone_dwell',
+    'left_through',
+    'arrived_through',
+    'activity',
+    'posture',
+    'zone_empty',
+    'visual_check',
   };
+
+  static const Set<String> _areaEvents = {
+    'zone_entry', 'zone_exit', 'zone_dwell', 'left_through', 'arrived_through', 'zone_empty',
+  };
+  static const List<String> validPostures = [
+    'standing', 'sitting', 'lying', 'bending', 'walking', 'reclining', 'kneeling', 'squatting',
+  ];
+  static const List<String> validActivities = [
+    'eating_or_drinking', 'phone_call', 'using_phone', 'reading', 'using_computer',
+    'watching_tv', 'resting_possibly_asleep',
+  ];
+  static const Set<String> _countOps = {'track', 'more_than', 'at_least', 'fewer_than'};
 
   static final RegExp _hhmmRegex = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
 
   static const String systemInstruction =
       'You compile a family caregiver\'s plain-English safety alert request into a structured JSON rule '
       'for a privacy-first home camera assistant.\n'
-      'Allowed event_type values: person_present, zone_entry, zone_exit, possible_fall, help_gesture, absence, still_too_long.\n'
+      'Allowed event_type values: person_present, zone_entry, zone_exit, possible_fall, help_gesture, absence, still_too_long, '
+      'zone_dwell (stays in an area duration_min), left_through (leaves view through an area such as the bathroom door; with duration_min = not back within it), '
+      'arrived_through (comes into view through an area), activity (activity_kind: eating_or_drinking, phone_call, using_phone, reading, using_computer, watching_tv, resting_possibly_asleep), '
+      'posture (posture: standing, sitting, lying, bending, walking, reclining, kneeling, squatting; duration_min = held that long), '
+      'zone_empty (nobody in an area for duration_min), visual_check (any other visible activity: yes/no visual_question about the person plus a snake_case activity_kind label, e.g. "knitting"; on-device AI asks about once a minute).\n'
+      'count (else null): {"op":"track","n":null} just counts; {"op":"more_than","n":N} alerts above N; {"op":"at_least","n":N} at N; '
+      '{"op":"fewer_than","n":N} alerts at the end of the window if below N ("not by 10am" = fewer_than 1 ending 10:00). Counts reset each schedule window.\n'
+      'Example: "count bathroom visits" -> {"event_type":"left_through","zone_name":"bathroom door","schedule":{"all_day":true,"start_hhmm":null,"end_hhmm":null,"days":["mon","tue","wed","thu","fri","sat","sun"]},"duration_min":null,"visual_question":null,"activity_kind":null,"posture":null,"count":{"op":"track","n":null}}\n'
       'Rules:\n'
       '1. Use ONLY zone names from Available home zones (or null if unspecified).\n'
       '2. If a time window is vague (like "at night", "late", "in the morning") without exact hours, add a friendly question to ambiguities.\n'
@@ -229,7 +346,7 @@ class RuleCompiler {
       '4. For absence or still_too_long, include duration_min (5..720) if stated, otherwise ask in ambiguities.\n'
       '5. If the request checks a visible object/action (e.g. "holding a box"), put a concise yes/no question in visual_question.\n'
       'Respond ONLY with JSON matching: '
-      '{"clauses":[{"event_type":"zone_entry","zone_name":"doorway","schedule":{"all_day":false,"start_hhmm":"22:00","end_hhmm":"06:00","days":["mon","tue","wed","thu","fri","sat","sun"]},"duration_min":null,"visual_question":null}],"ambiguities":[],"unsupported":[],"human_summary":"Alert when..."}';
+      '{"clauses":[{"event_type":"zone_entry","zone_name":"doorway","schedule":{"all_day":false,"start_hhmm":"22:00","end_hhmm":"06:00","days":["mon","tue","wed","thu","fri","sat","sun"]},"duration_min":null,"visual_question":null,"activity_kind":null,"posture":null,"count":null}],"ambiguities":[],"unsupported":[],"human_summary":"Alert when..."}';
 
   Future<CompiledRuleResult> compile({
     required String ruleText,
@@ -407,9 +524,53 @@ class RuleCompiler {
 
       String? zoneName = c.zoneName;
       if (zoneName != null && !lowerZones.contains(zoneName.toLowerCase())) {
+        final resolved = resolveAreaName(zoneName, availableZones);
+        if (resolved.match != null) {
+          zoneName = resolved.match;
+        } else if (resolved.candidates.length > 1) {
+          ambiguities.add(
+              "Which area did you mean by '$zoneName': ${resolved.candidates.join(' or ')}?");
+        } else {
+          ambiguities.add(
+            "No zone called '$zoneName'. Pick one: ${availableZones.join(', ')}.",
+          );
+        }
+      }
+      if (_areaEvents.contains(eventType) && zoneName == null) {
+        ambiguities.add('Which area should this use? Pick: ${availableZones.join(', ')}.');
+      }
+      String? posture = eventType == 'posture' ? c.posture : null;
+      if (eventType == 'posture' && !validPostures.contains(posture)) {
+        ambiguities.add('Which posture: ${validPostures.join(', ')}?');
+        posture = null;
+      }
+      String? activityKind = eventType == 'activity' || eventType == 'visual_check' ? c.activityKind : null;
+      if (eventType == 'visual_check') {
+        if (c.visualQuestion == null || c.visualQuestion!.trim().isEmpty) {
+          ambiguities.add(
+              'What should the camera look for? Describe it as a yes/no question, e.g. "Is the person knitting?"');
+        }
+        final label = (activityKind ?? '')
+            .toLowerCase()
+            .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+            .replaceAll(RegExp(r'^_+|_+$'), '');
+        activityKind = label.isEmpty ? null : (label.length > 40 ? label.substring(0, 40) : label);
+      } else if (eventType == 'activity' && !validActivities.contains(activityKind)) {
         ambiguities.add(
-          "No zone called '$zoneName'. Pick one: ${availableZones.join(', ')}.",
-        );
+            'Which activity: ${validActivities.map((a) => a.replaceAll('_', ' ')).join(', ')}?');
+        activityKind = null;
+      }
+      String? countOp = c.countOp;
+      int? countN = c.countN;
+      if (countOp != null) {
+        if (!_countOps.contains(countOp)) {
+          ambiguities.add('Should this just count, or alert above / below a number?');
+          countOp = null;
+        } else if (countOp == 'track') {
+          countN = null;
+        } else if (countN == null || countN < (countOp == 'more_than' ? 0 : 1) || countN > 1000) {
+          ambiguities.add('What number should the count be compared with (1–1000)?');
+        }
       }
 
       var sched = c.schedule;
@@ -429,6 +590,16 @@ class RuleCompiler {
       }
 
       int? duration = c.durationMin;
+      if (eventType == 'zone_dwell' && duration == null) {
+        ambiguities.add('How many minutes in ${zoneName ?? 'the area'} should count?');
+      }
+      if (eventType == 'zone_empty' && duration == null) {
+        ambiguities.add('After how many minutes with nobody at ${zoneName ?? 'the area'} should this alert?');
+      }
+      if ((eventType == 'zone_dwell' || eventType == 'posture' || eventType == 'left_through' || eventType == 'zone_empty') &&
+          duration != null && (duration < 1 || duration > 720)) {
+        ambiguities.add('Duration must be between 1 and 720 minutes (got $duration).');
+      }
       if (eventType == 'absence' || eventType == 'still_too_long') {
         if (duration == null) {
           ambiguities.add(
@@ -461,6 +632,12 @@ class RuleCompiler {
           schedule: sched,
           durationMin: duration,
           visualQuestion: vq,
+          activityKind: activityKind,
+          posture: posture,
+          countOp: countOp,
+          countN: countN,
+          // Kept as compiled; the hub only matches it to faces enrolled under that name.
+          person: const {'absence', 'still_too_long', 'zone_empty'}.contains(eventType) ? null : c.person,
         ),
       );
     }

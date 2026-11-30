@@ -67,10 +67,12 @@ export function useFaceRecognition(
   getVideo: () => HTMLVideoElement | null,
   getTracks: () => Track[],
   active: boolean,
+  /** Called when an approved person's face is matched next to a body track. */
+  onMatch?: (m: { trackId: string; personId: string; name: string }) => void,
 ) {
   const state = usePeopleState(store),
-    latest = useRef({ state, getVideo, getTracks, active });
-  latest.current = { state, getVideo, getTracks, active };
+    latest = useRef({ state, getVideo, getTracks, active, onMatch });
+  latest.current = { state, getVideo, getTracks, active, onMatch };
   const [faces, setFaces] = useState<VisibleFace[]>([]),
     [status, setStatus] = useState("Off");
   useEffect(() => {
@@ -158,6 +160,9 @@ export function useFaceRecognition(
             (!near[1] || near[1].d - near[0].d > 0.04)
               ? near[0].id
               : undefined;
+          if (match && trackId) {
+            latest.current.onMatch?.({ trackId, personId: match.person.id, name: match.person.name });
+          }
           visible.push({
             box,
             name: match

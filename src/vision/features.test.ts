@@ -111,6 +111,75 @@ describe('computeFeatures', () => {
     expect(ratio).toBeLessThanOrEqual(1.05);
   });
 
+  describe('desk-webcam framing (seated, legs out of view)', () => {
+    /** Seated upper body; knees/ankles are MediaPipe guesses below the image (y > 1). */
+    function deskPose(jitter = 0, hipsVisible = true): Landmark[] {
+      const j = (v: number) => v + jitter;
+      const pts: Landmark[] = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.6, visibility: 0.9 }));
+      pts[POSE_LM.NOSE] = { x: j(0.5), y: 0.25, visibility: 1 };
+      pts[POSE_LM.LEFT_SHOULDER] = { x: j(0.62), y: 0.45, visibility: 1 };
+      pts[POSE_LM.RIGHT_SHOULDER] = { x: j(0.38), y: 0.46, visibility: 1 };
+      pts[POSE_LM.LEFT_WRIST] = { x: j(0.66), y: 0.86, visibility: 0.9 };
+      pts[POSE_LM.RIGHT_WRIST] = { x: j(0.33), y: 0.88, visibility: 0.9 };
+      const hipVis = hipsVisible ? 0.97 : 0.06;
+      const hipY = hipsVisible ? 0.9 : 1.2;
+      pts[POSE_LM.LEFT_HIP] = { x: j(0.56), y: hipY, visibility: hipVis };
+      pts[POSE_LM.RIGHT_HIP] = { x: j(0.44), y: hipY, visibility: hipVis };
+      pts[POSE_LM.LEFT_KNEE] = { x: j(0.57), y: 1.22, visibility: 0.45 };
+      pts[POSE_LM.RIGHT_KNEE] = { x: j(0.43), y: 1.24, visibility: 0.42 };
+      pts[POSE_LM.LEFT_ANKLE] = { x: j(0.57), y: 1.7, visibility: 0.08 };
+      pts[POSE_LM.RIGHT_ANKLE] = { x: j(0.43), y: 1.7, visibility: 0.08 };
+      return pts;
+    }
+
+    function run(frames: Landmark[][], id = 'desk') {
+      const hist: ReturnType<typeof computeFeatures>[] = [];
+      frames.forEach((lm, i) => hist.push(computeFeatures(makeTrackFromPose(id, i * 67, lm), hist)));
+      return hist;
+    }
+
+    it('reads a still seated person as sitting, ignoring off-screen knees', () => {
+      const out = run(Array.from({ length: 30 }, (_, i) => deskPose((i % 2 ? 1 : -1) * 0.004)));
+      expect(out.at(-1)!.posture).toBe('sitting');
+      expect(out.every(s => s.posture !== 'walking' && s.posture !== 'lying')).toBe(true);
+      expect(out.every(s => !s.low)).toBe(true);
+    });
+
+    it('reports unclear (never walking or lying) when only head and shoulders are in view', () => {
+      const out = run(Array.from({ length: 30 }, (_, i) => deskPose((i % 2 ? 1 : -1) * 0.004, false)));
+      expect(new Set(out.map(s => s.posture))).toEqual(new Set(['unclear']));
+      // Scale comes from the upper body instead of collapsing to the 0.08 minimum.
+      expect(out.at(-1)!.bodyH).toBeGreaterThan(0.5);
+      expect(out.every(s => !s.low)).toBe(true);
+    });
+
+    it('keeps landmark jitter from looking like movement', () => {
+      const out = run(Array.from({ length: 30 }, (_, i) => deskPose((i % 2 ? 1 : -1) * 0.004)));
+      expect(Math.max(...out.slice(8).map(s => s.motionEnergy))).toBeLessThan(0.03);
+    });
+  });
+
+  it('reports a fall to the floor within three frames, despite a standing history', () => {
+    const hist: ReturnType<typeof computeFeatures>[] = [];
+    for (let i = 0; i < 10; i++) hist.push(computeFeatures(makeTrackFromPose('f', i * 67, makeUprightPose()), hist));
+    for (let i = 10; i < 13; i++) hist.push(computeFeatures(makeTrackFromPose('f', i * 67, makeHorizontalPose()), hist));
+    expect(hist.at(-1)!.posture).toBe('lying');
+  });
+
+  it('ignores a single-frame flicker', () => {
+    const hist: ReturnType<typeof computeFeatures>[] = [];
+    for (let i = 0; i < 10; i++) hist.push(computeFeatures(makeTrackFromPose('g', i * 67, makeUprightPose()), hist));
+    hist.push(computeFeatures(makeTrackFromPose('g', 10 * 67, makeHorizontalPose()), hist));
+    expect(hist.at(-1)!.posture).toBe('standing');
+  });
+
+  it('calls it walking only when the hips travel', () => {
+    const frames = Array.from({ length: 30 }, (_, i) => makeUprightPose(0.2 + i * 0.02, 0.5));
+    const hist: ReturnType<typeof computeFeatures>[] = [];
+    frames.forEach((lm, i) => hist.push(computeFeatures(makeTrackFromPose('walker', i * 67, lm), hist)));
+    expect(hist.at(-1)!.posture).toBe('walking');
+  });
+
   it('formats pose context cleanly for AI prompts', () => {
     const sample = computeFeatures(makeTrackFromPose('p1', 0, makeHorizontalPose()), []);
     const ctx = formatPoseContext(sample, 'kitchen', 3.2);

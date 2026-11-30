@@ -92,3 +92,34 @@ export function inSchedule(schedule: RuleSchedule, epochMs: number, tz: string):
   }
   return false;
 }
+
+export interface ScheduleWindow {
+  /** Epoch ms when this window instance started (home wall time). */
+  start: number;
+  /** Epoch ms when it ends (exclusive). */
+  end: number;
+  /** Stable id for the window instance. */
+  key: string;
+}
+
+/**
+ * The schedule window instance containing `epochMs` (all-day schedules use the home's
+ * calendar day), or null when outside the schedule. Wall-clock arithmetic: a window that
+ * spans a DST change is off by that hour, which only shifts when it is evaluated.
+ */
+export function scheduleWindowAt(schedule: RuleSchedule, epochMs: number, tz: string): ScheduleWindow | null {
+  if (!inSchedule(schedule, epochMs, tz)) return null;
+  const parts = getHomeDateParts(epochMs, tz);
+  const nowMin = parts.hour * 60 + parts.minute;
+  const msIntoMinute = epochMs % 60_000;
+  let startMin = 0;
+  let lengthMin = 1440;
+  if (!schedule.all_day) {
+    startMin = parseHHMM(schedule.start_hhmm)!;
+    const endMin = parseHHMM(schedule.end_hhmm)!;
+    lengthMin = (endMin - startMin + 1440) % 1440;
+  }
+  const minutesSinceStart = (nowMin - startMin + 1440) % 1440;
+  const start = epochMs - msIntoMinute - minutesSinceStart * 60_000;
+  return { start, end: start + lengthMin * 60_000, key: String(start) };
+}

@@ -88,7 +88,7 @@ class DaySummariser {
         final s = formatHomeHhMm(n.detectedAtMs, homeTimezone);
         final e = formatHomeHhMm(n.untilAtMs, homeTimezone);
         final range = s == e ? s : '$s–$e';
-        buf.writeln('- $range | ${n.zone ?? "home"} | ${n.activity} | concern: ${n.concern}');
+        buf.writeln('- $range | ${n.zone ?? "home"} | ${n.activityWithDetails} | concern: ${n.concern}');
       }
     } else {
       for (final r in rollups) {

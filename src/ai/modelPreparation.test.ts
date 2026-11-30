@@ -163,4 +163,19 @@ describe("automatic local model preparation", () => {
     expect(c.getSnapshot()).toMatchObject({ status: "ready", detail: "Image inference failed" });
     expect(c.getSnapshot().message).toContain("still try suggesting areas");
   });
+  it("does not keep retrying a failed initialization in the background", async () => {
+    vi.useFakeTimers();
+    mocks.initialize.mockRejectedValue(new Error("The service is unable to create new session."));
+    const probe = vi.fn(async (): Promise<DetailedAvailability> => ({ text: "available", image: "available" })),
+      c = createModelPreparation({ getAI: () => ai, supported: () => true, availability: probe });
+    const stop = c.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.getSnapshot().status).toBe("error");
+    const attempts = mocks.initialize.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.initialize.mock.calls.length).toBe(attempts);
+    stop();
+    vi.useRealTimers();
+    mocks.initialize.mockReset();
+  });
 });

@@ -251,14 +251,25 @@ service cloud.firestore {
     function validClause(cl, days, clk, sk) {
       let s = cl.schedule;
       return cl.keys().hasOnly(clk)
-        && cl.event_type.matches('^(person_present|zone_entry|zone_exit|possible_fall|help_gesture|absence|still_too_long)$')
+        && cl.event_type.matches('^(person_present|zone_entry|zone_exit|possible_fall|help_gesture|absence|still_too_long|zone_dwell|left_through|arrived_through|activity|posture|zone_empty|visual_check)$')
         && (cl.get('zone_name', null) == null || cl.zone_name.matches('^.{1,80}$'))
         && s.keys().hasOnly(sk) && s.all_day is bool
         && (s.get('start_hhmm', null) == null || s.start_hhmm.matches('^.{0,8}$'))
         && (s.get('end_hhmm', null) == null || s.end_hhmm.matches('^.{0,8}$'))
         && s.days is list && s.days.size() <= 7 && s.days.hasOnly(days)
         && (cl.get('duration_min', null) == null || (cl.duration_min is number && cl.duration_min >= 1 && cl.duration_min <= 1440))
-        && (cl.get('visual_question', null) == null || cl.visual_question.matches('^.{0,200}$'));
+        && (cl.get('visual_question', null) == null || cl.visual_question.matches('^.{0,200}$'))
+        && (cl.get('activity_kind', null) == null || cl.activity_kind.matches('^[a-z_]{1,40}$'))
+        && (cl.get('posture', null) == null || cl.posture.matches('^[a-z_]{1,20}$'))
+        && (cl.get('count', null) == null || validRuleCount(cl.count))
+        && (cl.get('person', null) == null || cl.person.matches('^.{1,60}$'));
+    }
+
+    // Counting rules: {op, n}. n is required except for op 'track'.
+    function validRuleCount(c) {
+      return c is map && c.keys().hasOnly(['op', 'n'])
+        && c.op in ['track', 'more_than', 'at_least', 'fewer_than']
+        && (c.get('n', null) == null || (c.n is number && c.n >= 0 && c.n <= 1000));
     }
 
     function strings5(a) {
@@ -273,7 +284,7 @@ service cloud.firestore {
 
     function validCompiled(c) {
       let days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-      let clk = ['event_type', 'zone_name', 'schedule', 'duration_min', 'visual_question'];
+      let clk = ['event_type', 'zone_name', 'schedule', 'duration_min', 'visual_question', 'activity_kind', 'posture', 'count', 'person'];
       let sk = ['all_day', 'start_hhmm', 'end_hhmm', 'days'];
       let cl = c.get('clauses', []);
       let n = cl.size();
@@ -312,8 +323,32 @@ service cloud.firestore {
         && d.version is number && d.version >= 1 && d.version <= 10000;
     }
 
+    function shortList(v, n, len) {
+      return v is list && v.size() <= n
+        && (v.size() < 1 || str(v[0], len)) && (v.size() < 2 || str(v[1], len))
+        && (v.size() < 3 || str(v[2], len)) && (v.size() < 4 || str(v[3], len))
+        && (v.size() < 5 || str(v[4], len)) && (v.size() < 6 || str(v[5], len));
+    }
+
+    // Optional structured observation data on a note (contract NoteDetails).
+    function validNoteDetails(x) {
+      return x is map && x.size() <= 10
+        && x.keys().hasOnly(['trigger', 'stance', 'activityKind', 'confidence', 'evidence', 'objects', 'motion', 'peopleInView', 'postureSec', 'updates'])
+        && (!('trigger' in x) || x.trigger in ['arrived', 'zone_entry', 'zone_exit', 'posture_change', 'activity', 'heartbeat', 'safety_event', 'absence', 'empty', 'rule_count'])
+        && opt(x, 'stance', 20) && opt(x, 'activityKind', 40)
+        && (!('confidence' in x) || x.confidence in ['likely', 'possible'])
+        && (!('evidence' in x) || shortList(x.evidence, 4, 80))
+        && (!('objects' in x) || shortList(x.objects, 6, 24))
+        && (!('motion' in x) || x.motion in ['still', 'light', 'active'])
+        && (!('peopleInView' in x) || (x.peopleInView is int && x.peopleInView >= 0 && x.peopleInView <= 10))
+        && (!('postureSec' in x) || (x.postureSec is map && x.postureSec.size() <= 9))
+        && (!('updates' in x) || (x.updates is int && x.updates >= 0 && x.updates <= 100000));
+    }
+
     function validNote(d) {
-      return d.keys().hasOnly(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'zone', 'concern', 'summary', 'source', 'latencyMs', 'simulated', 'trackId'])
+      return d.keys().hasOnly(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'zone', 'concern', 'summary', 'source', 'latencyMs', 'simulated', 'trackId', 'details', 'personId', 'personName'])
+        && opt(d, 'personId', 128) && opt(d, 'personName', 60)
+        && (!('details' in d) || validNoteDetails(d.details))
         && d.keys().hasAll(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'concern', 'summary', 'source'])
         && ms(d.detectedAt) && ms(d.untilAt) && d.untilAt >= d.detectedAt && d.serverAt is timestamp
         && text(d.activity, 160) && str(d.summary, 500) && opt(d, 'zone', 100) && opt(d, 'trackId', 128)

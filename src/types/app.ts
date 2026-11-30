@@ -17,6 +17,7 @@ import type {
 } from '@contract/types';
 
 export type { AskOutput };
+import type { ActivityState } from '@/activity/types';
 
 export interface Clock {
   /** Monotonic milliseconds (performance.now()). Use for all durations. */
@@ -107,6 +108,12 @@ export interface Track {
   lastSeenAt: number;
 }
 
+/**
+ * Fine-grained body stance used inside the hub. Stored notes keep the contract's
+ * coarse `Posture` (Firestore rules accept only those values); see `stanceToPosture`.
+ */
+export type Stance = Posture | 'reclining' | 'kneeling' | 'squatting';
+
 export interface FeatureSample {
   t: number;
   bodyH: number;
@@ -124,6 +131,8 @@ export interface FeatureSample {
   /** Normalized landmark motion energy per second. */
   motionEnergy: number;
   posture: Posture;
+  /** Finer stance (reclining / kneeling / squatting) when the legs show it. */
+  stance?: Stance;
 }
 
 export interface CoverageHealth {
@@ -150,6 +159,19 @@ export type DetectorEventType =
   | 'fall_resolved'
   | 'help_gesture'
   | 'posture_change'
+  | 'activity_change'
+  /** Each whole minute a person stays inside an area (zone + dwellMin). */
+  | 'zone_dwell'
+  /** Each whole minute a person holds a posture (posture/stance + holdMin). */
+  | 'posture_hold'
+  /** A counting rule's window ended (used for "fewer than" / "not by" checks). */
+  | 'rule_window_end'
+  /** Each whole minute an area stays empty (zone + vacantMin). */
+  | 'zone_vacant'
+  /** Someone is back in an area after it was left (zone + awayMs + awaySince). */
+  | 'zone_reoccupied'
+  /** An open-vocabulary activity started or ended, as judged by AI visual checks. */
+  | 'visual_activity'
   | 'zone_entry'
   | 'zone_exit'
   | 'person_arrived'
@@ -176,6 +198,23 @@ export interface DetectorEvent {
   /** Stable monotonic start of a duration condition, for per-episode rule deduplication. */
   durationStartedAt?: number;
   detail?: string;
+  /** For activity_change: the activity that started (null when it ended). */
+  activity?: ActivityState | null;
+  /** Fine stance at the time of the event (reclining, kneeling, ...). */
+  stance?: Stance;
+  dwellMin?: number;
+  holdMin?: number;
+  vacantMin?: number;
+  /** zone_reoccupied: how long the area was left, and when it was left (epoch ms). */
+  awayMs?: number;
+  awaySince?: number;
+  /** zone_reoccupied: the person left the view through this area (a doorway). */
+  awayThrough?: boolean;
+  /** Name of the enrolled person on this track, when their face was recognized. */
+  personId?: string;
+  personName?: string;
+  /** visual_activity: what the AI check saw. */
+  visual?: { label: string; question: string; active: boolean; route: InferenceRoute; reason?: string };
 }
 
 export type EpisodeStatus = 'open' | 'alerted' | 'watching' | 'resolved';
@@ -238,7 +277,35 @@ export type RuleEventType =
   | 'possible_fall'
   | 'help_gesture'
   | 'absence'
-  | 'still_too_long';
+  | 'still_too_long'
+  /** Stayed continuously inside an area for `duration_min`. */
+  | 'zone_dwell'
+  /** Left the camera's view through an area (e.g. went through the bathroom door). */
+  | 'left_through'
+  /** Came into view through an area (e.g. came back out of the bathroom). */
+  | 'arrived_through'
+  /** An activity was seen (`activity_kind`). */
+  | 'activity'
+  /** Took (`duration_min` null) or held (`duration_min` set) a posture/stance (`posture`). */
+  | 'posture'
+  /** Nobody has been in an area for `duration_min` ("counter unattended 10 min"). */
+  | 'zone_empty'
+  /** Open-vocabulary activity: on-device AI answers `visual_question` about each person
+   *  about once a minute; `activity_kind` is its short snake_case label ("knitting"). */
+  | 'visual_check';
+
+/**
+ * Counting: instead of alerting on every match, count matches inside each schedule
+ * window (the whole day when all_day). `track` only counts (timeline notes + counters);
+ * `more_than` / `at_least` alert once when the count crosses `n`; `fewer_than` alerts at
+ * the end of a fully observed window whose count stayed below `n` ("not by 10:00").
+ */
+export type RuleCountOp = 'track' | 'more_than' | 'at_least' | 'fewer_than';
+
+export interface RuleCount {
+  op: RuleCountOp;
+  n: number | null;
+}
 
 export interface RuleSchedule {
   all_day: boolean;
@@ -253,6 +320,14 @@ export interface RuleClause {
   schedule: RuleSchedule;
   duration_min: number | null;
   visual_question: string | null;
+  /** For event_type 'activity': e.g. 'eating_or_drinking', 'phone_call'. */
+  activity_kind?: string | null;
+  /** For event_type 'posture': a posture or stance, e.g. 'lying', 'reclining'. */
+  posture?: string | null;
+  /** Count matches instead of alerting on each one. */
+  count?: RuleCount | null;
+  /** Only for this enrolled person (face recognition); null = anyone. */
+  person?: string | null;
 }
 
 export interface CompiledRule {

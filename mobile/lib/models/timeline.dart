@@ -1,5 +1,77 @@
 import 'home.dart';
 
+/// Optional structured observation data on a note (CONTRACT `NoteDetails`).
+/// Unknown keys are ignored so newer hubs stay compatible.
+class NoteDetails {
+  const NoteDetails({
+    this.trigger,
+    this.stance,
+    this.activityKind,
+    this.confidence,
+    this.evidence = const [],
+    this.objects = const [],
+    this.motion,
+    this.peopleInView,
+    this.postureSec = const {},
+    this.updates,
+  });
+
+  final String? trigger;
+  final String? stance;
+  final String? activityKind;
+  final String? confidence;
+  final List<String> evidence;
+  final List<String> objects;
+  final String? motion;
+  final int? peopleInView;
+  final Map<String, int> postureSec;
+  final int? updates;
+
+  static NoteDetails? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    List<String> strings(Object? v) =>
+        v is List ? v.whereType<String>().toList() : const <String>[];
+    final posture = <String, int>{};
+    final rawPosture = raw['postureSec'];
+    if (rawPosture is Map) {
+      rawPosture.forEach((k, v) {
+        final n = dynamicToInt(v);
+        if (k is String && n != null && n > 0) posture[k] = n;
+      });
+    }
+    return NoteDetails(
+      trigger: raw['trigger'] as String?,
+      stance: raw['stance'] as String?,
+      activityKind: raw['activityKind'] as String?,
+      confidence: raw['confidence'] as String?,
+      evidence: strings(raw['evidence']),
+      objects: strings(raw['objects']),
+      motion: raw['motion'] as String?,
+      peopleInView: dynamicToInt(raw['peopleInView']),
+      postureSec: posture,
+      updates: dynamicToInt(raw['updates']),
+    );
+  }
+
+  /// Same suffix as the web hub's `noteDetailText`, e.g.
+  /// "cup in hand; sitting 40 min, standing 3 min; very still".
+  String toContextText() {
+    final parts = <String>[];
+    if (evidence.isNotEmpty) parts.add(evidence.take(2).join('; '));
+    final spans = postureSec.entries.where((e) => e.value >= 60).toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    if (spans.length >= 2) {
+      parts.add(spans
+          .take(3)
+          .map((e) => '${e.key} ${(e.value / 60).round()} min')
+          .join(', '));
+    }
+    if (motion == 'still') parts.add('very still');
+    if ((peopleInView ?? 0) >= 2) parts.add('$peopleInView people in view');
+    return parts.join('; ');
+  }
+}
+
 class NoteDoc {
   const NoteDoc({
     required this.id,
@@ -14,6 +86,8 @@ class NoteDoc {
     this.serverAt,
     this.latencyMs,
     this.simulated = false,
+    this.details,
+    this.personName,
   });
 
   final String id;
@@ -28,6 +102,17 @@ class NoteDoc {
   final String source;
   final int? latencyMs;
   final bool simulated;
+  final NoteDetails? details;
+
+  /// Enrolled person recognized by face on the hub (e.g. "Mom"), when known.
+  final String? personName;
+
+  /// Activity text with observed details for AI contexts.
+  String get activityWithDetails {
+    final d = details?.toContextText() ?? '';
+    final who = personName == null ? '' : '$personName: ';
+    return d.isEmpty ? '$who$activity' : '$who$activity ($d)';
+  }
 
   factory NoteDoc.fromMap(String id, Map<String, dynamic> map) {
     final det = dynamicToInt(map['detectedAt']) ?? 0;
@@ -45,6 +130,10 @@ class NoteDoc {
       source: (map['source'] as String?) ?? 'pose_only',
       latencyMs: dynamicToInt(map['latencyMs']),
       simulated: (map['simulated'] as bool?) ?? false,
+      details: NoteDetails.fromMap(map['details']),
+      personName: (map['personName'] as String?)?.trim().isEmpty == true
+          ? null
+          : (map['personName'] as String?)?.trim(),
     );
   }
 }

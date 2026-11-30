@@ -73,6 +73,10 @@ import { askQuestion, summarizeDay } from '@/timeline/ask';
 import { NoteWriter } from '@/timeline/notes';
 import { formatHomeTime, homeWallClockToEpochMs } from '@/timeline/timeParse';
 import { cropEncodedFrame, grabFrame } from '@/vision/frameGrab';
+import { trackLabel } from '@/activity/types';
+import { EVENT_TYPE_LABELS, clauseQualifiers, exampleRules, insertAreaName } from '@/rules/describe';
+import { AreaChips } from '@/ui/AreaChips';
+import { createObjectRunner, type ObjectRunnerHandle } from '@/vision/objects';
 import {
   createPoseRunner,
   preloadPoseModel,
@@ -328,6 +332,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const sourceHandleRef = useRef<VideoSourceHandle | null>(null);
   const poseRunnerRef = useRef<PoseRunnerHandle | null>(null);
+  const objectRunnerRef = useRef<ObjectRunnerHandle | null>(null);
   const pipelineRef = useRef<PipelineController | null>(null);
   const frameStreamRef = useRef<ReturnType<typeof createFrameStream> | null>(null);
   const routerRef = useRef<HybridRouter | null>(null);
@@ -452,6 +457,8 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
       // ignore
     }
     poseRunnerRef.current = null;
+    objectRunnerRef.current?.stop();
+    objectRunnerRef.current = null;
     try {
       frameStreamRef.current?.close();
     } catch {
@@ -579,6 +586,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             }
           },
           cropFrame: cropEncodedFrame,
+          getObjects: () => objectRunnerRef.current?.latest() ?? null,
           onSnapshot: (snap) => {
             if (!cancelled) setSnapshot(snap);
           },
@@ -611,6 +619,11 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           return;
         }
         poseRunnerRef.current = runner;
+        // Optional: on-device object detection for activities (skipped if the model is absent).
+        void createObjectRunner(videoEl).then((objects) => {
+          if (cancelled) objects?.stop();
+          else objectRunnerRef.current = objects;
+        });
         setTourReady(true);
         if (!guidedRef.current) await videoEl.play();
       } catch (err) {
@@ -797,6 +810,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
       const res = await compileRule({
         text: ruleText.trim(),
         zones,
+        people: people.state.people.map((p) => p.name),
         previousDraft: withClarification ? compiledDraft?.compiled : undefined,
         clarification: withClarification ? clarificationText.trim() : undefined,
         origin: 'hub',
@@ -895,7 +909,8 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           landmarks: tr.landmarks,
           low: feat?.low,
           fallen: fallenIds.has(tr.id),
-          label: feat?.posture,
+          label: [snapshot.identitiesByTrack?.[tr.id]?.name, trackLabel(feat?.stance ?? feat?.posture, snapshot.activitiesByTrack?.[tr.id])]
+            .filter(Boolean).join(' · ') || undefined,
         };
       });
   }, [snapshot]);
@@ -903,7 +918,8 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const activeClip = DEMO_CLIPS.find((c) => c.id === selectedClipId) ?? DEMO_CLIPS[0]!;
   const peopleStore=useMemo(()=>createPeopleStore('sandbox',true),[sceneKey,runNonce]);
   useEffect(() => { void peopleStore.configure(faceChoice === true); }, [peopleStore, faceChoice]);
-  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshot?.tracks??[],!guidedMode && playbackState==='playing');
+  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshot?.tracks??[],!guidedMode && playbackState==='playing',
+    (m)=>pipelineRef.current?.observeIdentity?.(m));
 
   const runTourAction = async (action: TourAction) => {
     const corners = DEMO_BED_POINTS;
@@ -1460,7 +1476,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
 
                 {/* Preset chips */}
                 <div className="flex flex-wrap gap-1.5">
-                  {RULE_EXAMPLES.map((ex) => (
+                  {[...exampleRules(zones, people.state.people.map((p) => p.name)), ...RULE_EXAMPLES].slice(0, 5).map((ex) => (
                     <button
                       key={ex}
                       type="button"
@@ -1481,9 +1497,10 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                     rows={3}
                     value={ruleText}
                     onChange={(e) => setRuleText(e.target.value)}
-                    placeholder="Describe when to alert you…"
+                    placeholder="Describe when to alert you, or what to count…"
                     className="w-full rounded-xl border border-[#E5E1D8] bg-[#F5F7F9]/60 p-3 text-sm text-[#171C26] focus:border-[#0F766E] focus:bg-white"
                   />
+                  <AreaChips className="mt-2" zones={zones} onPick={(name) => setRuleText((t) => insertAreaName(t, name))} />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -1536,10 +1553,13 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                     )}
 
                     {compiledDraft.compiled.clauses.length > 0 && (
-                      <ul className="space-y-1 font-mono text-[11px] text-[#525D70]">
+                      <ul className="space-y-1 text-[11px] text-[#525D70]">
                         {compiledDraft.compiled.clauses.map((c, idx) => (
                           <li key={idx}>
-                            {c.event_type} · zone={c.zone_name ?? 'any'} ·{' '}
+                            <strong className="text-[#171C26]">{EVENT_TYPE_LABELS[c.event_type] ?? c.event_type}</strong>
+                            {' · '}{c.zone_name ? `area: ${c.zone_name}` : 'any area'}
+                            {clauseQualifiers(c).map((q) => ` · ${q}`).join('')}
+                            {' · '}
                             {c.schedule.all_day
                               ? 'all day'
                               : `${c.schedule.start_hhmm}–${c.schedule.end_hhmm}`}
@@ -1634,6 +1654,11 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                           className="rounded-lg border border-[#E5E1D8] bg-[#F5F7F9] px-2.5 py-1.5"
                         >
                           {r.compiled.human_summary || r.text}
+                          {(snapshot?.ruleCounters ?? []).filter((c) => c.ruleId === r.id).map((c) => (
+                            <span key={c.clauseIndex} data-testid="rule-counter" className="ml-2 inline-flex items-center rounded-md bg-[#E6F4F1] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#0D5F59]">
+                              {c.count} since {formatHomeTime(c.windowStart, homeTz)}
+                            </span>
+                          ))}
                         </li>
                       ))}
                   </ul>

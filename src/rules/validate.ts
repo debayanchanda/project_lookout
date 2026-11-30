@@ -6,8 +6,44 @@
  * (identity, age, gender, ethnicity, health/emotion diagnosis, medication, audio).
  */
 import type { Zone } from '@contract/types';
-import type { CompiledRule } from '@/types/app';
+import type { CompiledRule, RuleClause } from '@/types/app';
+import { RULE_ACTIVITY_KINDS, RULE_COUNT_OPS, RULE_POSTURES } from '@/ai/schemas';
 import { parseHHMM } from './schedule';
+
+/** Event types that only make sense for a named area. */
+const AREA_EVENTS = new Set<RuleClause['event_type']>(['zone_entry', 'zone_exit', 'zone_dwell', 'left_through', 'arrived_through', 'zone_empty']);
+
+function areaKey(name: string): string {
+  return name.toLowerCase()
+    .replace(/[_\-]+/g, ' ')
+    .replace(/[^a-z0-9 ]+/g, '')
+    .replace(/\b(the|my|her|his|their|area|zone|box)\b/g, ' ')
+    .split(/\s+/).filter(Boolean)
+    .map(w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w))
+    .join(' ');
+}
+
+/**
+ * Resolves a name the caregiver (or the model) used for an area to a drawn zone:
+ * exact match, then the same words ignoring case/plurals/"the", then a unique area whose
+ * name contains the words (e.g. "bathroom" -> "bathroom door"). Ambiguous names return
+ * every candidate so the caregiver can pick.
+ */
+export function resolveAreaName(name: string, zones: Zone[]): { match: string | null; candidates: string[] } {
+  const exact = zones.find(z => z.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (exact) return { match: exact.name, candidates: [exact.name] };
+  const key = areaKey(name);
+  if (!key) return { match: null, candidates: [] };
+  const same = zones.filter(z => areaKey(z.name) === key);
+  if (same.length === 1) return { match: same[0]!.name, candidates: [same[0]!.name] };
+  const words = key.split(' ');
+  const containing = zones.filter(z => {
+    const zk = areaKey(z.name);
+    return words.every(w => zk.split(' ').includes(w)) || zk.split(' ').every(w => words.includes(w));
+  });
+  if (containing.length === 1) return { match: containing[0]!.name, candidates: [containing[0]!.name] };
+  return { match: null, candidates: containing.map(z => z.name) };
+}
 
 const DISALLOWED_VISUAL_PATTERNS: Array<{ category: string; pattern: RegExp }> = [
   {
@@ -69,7 +105,14 @@ export function detectDisallowedVisualQuestion(question: string): string | null 
  * Validates and normalizes a `CompiledRule` against the home's defined zones.
  * Pure function — returns a new `CompiledRule` without mutating the input.
  */
-export function validateCompiled(compiled: CompiledRule, zones: Zone[]): CompiledRule {
+/** Event types that describe the room or nobody at all, so they cannot be about one person. */
+const NO_PERSON_EVENTS = new Set<RuleClause['event_type']>(['absence', 'still_too_long', 'zone_empty']);
+
+/**
+ * Validates and normalizes a compiled rule. `people` are names enrolled by face
+ * recognition; when given, a clause's person must be one of them.
+ */
+export function validateCompiled(compiled: CompiledRule, zones: Zone[], people?: string[]): CompiledRule {
   const zoneByLower = new Map<string, string>();
   for (const z of zones) {
     zoneByLower.set(z.name.trim().toLowerCase(), z.name);
@@ -93,11 +136,14 @@ export function validateCompiled(compiled: CompiledRule, zones: Zone[]): Compile
   }
 
   for (const clause of clauses) {
-    // 1. Zone validation
-    if (clause.zone_name !== null && clause.zone_name.trim() !== '') {
+    // 1. Zone validation (tolerant: "bathroom" finds "bathroom door")
+    if (clause.zone_name !== null && clause.zone_name !== undefined && clause.zone_name.trim() !== '') {
       const canonical = zoneByLower.get(clause.zone_name.trim().toLowerCase());
-      if (canonical) {
-        clause.zone_name = canonical;
+      const resolved = canonical ? { match: canonical, candidates: [canonical] } : resolveAreaName(clause.zone_name, zones);
+      if (resolved.match) {
+        clause.zone_name = resolved.match;
+      } else if (resolved.candidates.length > 1) {
+        ambiguities.push(`Which area did you mean by '${clause.zone_name}': ${resolved.candidates.join(' or ')}?`);
       } else if (zoneList.length > 0) {
         ambiguities.push(
           `No zone called '${clause.zone_name}'. Draw it or pick: ${zoneList.join(', ')}.`,
@@ -107,6 +153,76 @@ export function validateCompiled(compiled: CompiledRule, zones: Zone[]): Compile
           `No zone called '${clause.zone_name}'. Draw it first in the zone editor.`,
         );
       }
+    }
+
+    // 1a. Person (face recognition): only enrolled names, only for events about a person.
+    const person = (clause.person ?? '').trim();
+    if (!person) {
+      clause.person = null;
+    } else if (NO_PERSON_EVENTS.has(clause.event_type)) {
+      ambiguities.push(`This kind of rule watches the room, not one person. Should it apply to anyone instead of ${person}?`);
+    } else if (people) {
+      const match = people.find(p => p.trim().toLowerCase() === person.toLowerCase());
+      if (match) {
+        clause.person = match;
+      } else {
+        ambiguities.push(people.length
+          ? `Nobody called '${person}' is enrolled. Pick: ${people.join(', ')}, or enroll their face first.`
+          : `Nobody is enrolled yet. Enroll ${person}'s face in People first, or make the rule for anyone.`);
+      }
+    }
+
+    // 1b. Rule kinds that need an area, a duration, a posture, an activity or a count.
+    if (AREA_EVENTS.has(clause.event_type) && !clause.zone_name) {
+      ambiguities.push(zoneList.length > 0
+        ? `Which area should this use? Pick: ${zoneList.join(', ')}.`
+        : 'This rule needs an area. Draw it first in the zone editor.');
+    }
+    if (clause.event_type === 'zone_dwell' && (clause.duration_min === null || !Number.isFinite(clause.duration_min))) {
+      ambiguities.push(`How many minutes in ${clause.zone_name ?? 'the area'} should count?`);
+    }
+    if (clause.event_type === 'zone_empty' && (clause.duration_min === null || !Number.isFinite(clause.duration_min))) {
+      ambiguities.push(`After how many minutes with nobody at ${clause.zone_name ?? 'the area'} should this alert?`);
+    }
+    if (clause.event_type === 'posture') {
+      const p = (clause.posture ?? '').trim().toLowerCase();
+      if (!(RULE_POSTURES as readonly string[]).includes(p)) {
+        ambiguities.push(`Which posture: ${RULE_POSTURES.join(', ')}?`);
+      } else {
+        clause.posture = p;
+      }
+    } else {
+      clause.posture = null;
+    }
+    if (clause.event_type === 'visual_check') {
+      // Open-vocabulary: any short label, plus a yes/no question the AI can answer.
+      const label = (clause.activity_kind ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+      const q = (clause.visual_question ?? '').trim();
+      if (!q) {
+        ambiguities.push('What should the camera look for? Describe it as a yes/no question, e.g. "Is the person knitting?"');
+      }
+      clause.activity_kind = label || (q ? q.toLowerCase().replace(/^(is|are|does|do)\s+(the\s+)?(person|someone|she|he|they)\s+/, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) : null);
+    } else if (clause.event_type === 'activity') {
+      const a = (clause.activity_kind ?? '').trim().toLowerCase();
+      if (!(RULE_ACTIVITY_KINDS as readonly string[]).includes(a)) {
+        ambiguities.push(`Which activity: ${RULE_ACTIVITY_KINDS.map(k => k.replace(/_/g, ' ')).join(', ')}?`);
+      } else {
+        clause.activity_kind = a;
+      }
+    } else {
+      clause.activity_kind = null;
+    }
+    if (clause.count) {
+      const { op, n } = clause.count;
+      if (!(RULE_COUNT_OPS as readonly string[]).includes(op)) {
+        ambiguities.push('Should this just count, or alert above / below a number?');
+      } else if (op !== 'track' && (n === null || !Number.isInteger(n) || n < (op === 'more_than' ? 0 : 1) || n > 1000)) {
+        ambiguities.push('What number should the count be compared with (1–1000)?');
+      } else if (op === 'track') {
+        clause.count = { op, n: null };
+      }
+    } else {
+      clause.count = null;
     }
 
     // 2. Schedule validation
@@ -124,7 +240,13 @@ export function validateCompiled(compiled: CompiledRule, zones: Zone[]): Compile
       }
     }
 
-    // 3. Duration validation for absence / still_too_long
+    // 3. Duration bounds for timed kinds
+    if ((clause.event_type === 'zone_dwell' || clause.event_type === 'posture' || clause.event_type === 'left_through' ||
+        clause.event_type === 'zone_empty') &&
+        clause.duration_min !== null && Number.isFinite(clause.duration_min) &&
+        (clause.duration_min < 1 || clause.duration_min > 720)) {
+      ambiguities.push(`Duration must be between 1 and 720 minutes (got ${clause.duration_min}).`);
+    }
     if (clause.event_type === 'absence' || clause.event_type === 'still_too_long') {
       if (clause.duration_min === null || !Number.isFinite(clause.duration_min)) {
         ambiguities.push(
@@ -158,8 +280,11 @@ export function validateCompiled(compiled: CompiledRule, zones: Zone[]): Compile
     }
   }
 
+  // A visual check whose question was refused (identity, health, ...) has nothing left to ask.
+  const usable = clauses.filter(c => c.event_type !== 'visual_check' || Boolean(c.visual_question?.trim()));
+
   return {
-    clauses,
+    clauses: usable,
     ambiguities: dedupe(ambiguities),
     unsupported: dedupe(unsupported),
     human_summary: compiled.human_summary ?? '',

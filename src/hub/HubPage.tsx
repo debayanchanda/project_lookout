@@ -104,6 +104,9 @@ import {
 import { NoteWriter } from '@/timeline/notes';
 import { formatHomeTime } from '@/timeline/timeParse';
 import { cropEncodedFrame, grabFrame } from '@/vision/frameGrab';
+import { trackLabel } from '@/activity/types';
+import { localCounterStore } from '@/rules/counterStore';
+import { createObjectRunner, type ObjectRunnerHandle } from '@/vision/objects';
 import { FOCUS_PROMPT_NOTE } from '@/vision/crop';
 import {
   createPoseRunner,
@@ -357,6 +360,7 @@ export function HubPage() {
   const commandHandlerRef = useRef<CommandHandlerHandle | null>(null);
   const sourceHandleRef = useRef<VideoSourceHandle | null>(null);
   const poseRunnerRef = useRef<PoseRunnerHandle | null>(null);
+  const objectRunnerRef = useRef<ObjectRunnerHandle | null>(null);
   const pipelineRef = useRef<PipelineController | null>(null);
   const frameStreamRef = useRef<ReturnType<typeof createFrameStream> | null>(
     null,
@@ -377,7 +381,8 @@ export function HubPage() {
   const notesRef = useRef(notes);
 
   const peopleStore=useMemo(()=>createPeopleStore(pairedHome?.homeId??'unpaired',!!pairedHome?.demo),[pairedHome?.homeId,pairedHome?.demo]);
-  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshotRef.current?.tracks??[],mode==='running'&&!paused&&!privacyCtrlRef.current.active());
+  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshotRef.current?.tracks??[],mode==='running'&&!paused&&!privacyCtrlRef.current.active(),
+    (m)=>pipelineRef.current?.observeIdentity?.(m));
 
   zonesRef.current = zones;
   rulesRef.current = rules;
@@ -580,6 +585,8 @@ export function HubPage() {
       // ignore
     }
     poseRunnerRef.current = null;
+    objectRunnerRef.current?.stop();
+    objectRunnerRef.current = null;
     try {
       frameStreamRef.current?.close();
     } catch {
@@ -840,7 +847,7 @@ export function HubPage() {
           homeId,
           heartbeatMs: config.notes.heartbeatMin * 60_000,
           simulated: pairedHome.demo,
-          generateAiNote: async ({ posture, zone, focus }) => {
+          generateAiNote: async ({ posture, zone, focus, localEvidence }) => {
             const video = videoRef.current;
             if (!video || !video.videoWidth || privacyCtrlRef.current.active()
                 || aiAvailRef.current.image !== 'ready') return null;
@@ -849,7 +856,7 @@ export function HubPage() {
             });
             const result = await router.writeNote({
               frame: frame.base64,
-              poseContext: `posture: ${posture}${zone ? `, zone: ${zone}` : ''}${focus ? `. ${FOCUS_PROMPT_NOTE}` : ''}`,
+              poseContext: `posture: ${posture}${zone ? `, zone: ${zone}` : ''}${localEvidence ? `, on-device detectors: ${localEvidence}` : ''}${focus ? `. ${FOCUS_PROMPT_NOTE}` : ''}`,
               zone,
               policy: {
                 privacy: privacyCtrlRef.current.active(), strictLocal: strictLocalRef.current,
@@ -863,6 +870,7 @@ export function HubPage() {
         });
 
         const pipeline = createPipeline({
+          counterStore: localCounterStore(homeId),
           source: stream.iterable,
           router,
           alerts: alertService,
@@ -906,6 +914,7 @@ export function HubPage() {
               return null;
             }
           },
+          getObjects: () => objectRunnerRef.current?.latest() ?? null,
           cropFrame: (base64, focus) =>
             privacyCtrlRef.current.active() ? Promise.resolve(null) : cropEncodedFrame(base64, focus),
           onSnapshot: (snap) => {
@@ -932,6 +941,11 @@ export function HubPage() {
           return;
         }
         poseRunnerRef.current = runner;
+        // Optional: on-device object detection for activities (skipped if the model is absent).
+        void createObjectRunner(videoEl, { enabled: () => !privacyCtrlRef.current.active() }).then((objects) => {
+          if (cancelled) objects?.stop();
+          else objectRunnerRef.current = objects;
+        });
       } catch (err) {
         if (!cancelled) {
           if (cameraChoice === 'webrtc') {
@@ -1195,7 +1209,8 @@ export function HubPage() {
           landmarks: tr.landmarks,
           low: feat?.low,
           fallen: fallenIds.has(tr.id),
-          label: feat?.posture,
+          label: [snapshot.identitiesByTrack?.[tr.id]?.name, trackLabel(feat?.stance ?? feat?.posture, snapshot.activitiesByTrack?.[tr.id])]
+            .filter(Boolean).join(' · ') || undefined,
         };
       });
   }, [snapshot]);
@@ -1964,6 +1979,22 @@ export function HubPage() {
                       />
                     ))
                   ))}
+
+                {drawerTab === 'notes' && (snapshot?.ruleCounters?.length ?? 0) > 0 && (
+                  <div className="rounded-2xl border border-slate-800 bg-[#0B111B] p-3 text-xs text-slate-300" data-testid="hub-rule-counters">
+                    <p className="mb-1.5 font-semibold text-slate-100">Counting rules</p>
+                    <ul className="space-y-1">
+                      {snapshot!.ruleCounters.map((c) => (
+                        <li key={`${c.ruleId}:${c.clauseIndex}`} className="flex items-center justify-between gap-2">
+                          <span className="truncate">{c.label}</span>
+                          <span className="shrink-0 font-mono font-semibold text-teal-300">
+                            {c.count} since {formatHomeTime(c.windowStart, homeTz)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
                 {drawerTab === 'notes' &&
                   (notes.length === 0 ? (

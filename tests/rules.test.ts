@@ -73,6 +73,16 @@ describe('Firebase tenant and field permissions', () => {
     await assertFails(setDoc(at('carer','homes/home/notes/new'),{...note,serverAt:serverTimestamp()}));
     await assertFails(setDoc(at('hub','homes/home/contacts/new'),{name:'x'}));
   });
+  it('accepts bounded note details and rejects malformed ones',async()=>{
+    const details={trigger:'activity',stance:'reclining',activityKind:'eating_or_drinking',confidence:'likely',
+      evidence:['cup in hand'],objects:['cup'],motion:'still',peopleInView:1,postureSec:{sitting:600},updates:3};
+    await assertSucceeds(setDoc(at('hub','homes/home/notes/rich'),{...note,details,personId:'p1',personName:'Mom',serverAt:serverTimestamp()}));
+    await assertFails(setDoc(at('hub','homes/home/notes/badname'),{...note,personName:'x'.repeat(61),serverAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(at('hub','homes/home/notes/note'),{details}));
+    for(const bad of [{...details,extra:'x'},{...details,trigger:'other'},{...details,evidence:['a','b','c','d','e']},
+      {...details,objects:['x'.repeat(25)]},{...details,peopleInView:99},{...details,motion:'fast'},'not a map'])
+      await assertFails(updateDoc(at('hub','homes/home/notes/note'),{details:bad}));
+  });
   it('validates updates as well as creates',async()=>{
     for(const patch of [{summary:'x'.repeat(501)},{activity:42},{posture:'diagnosed'},{summary:deleteField()},{extra:'injected'},{detectedAt:500}])
       await assertFails(updateDoc(at('hub','homes/home/notes/note'),patch));
@@ -275,6 +285,20 @@ describe('Firebase tenant and field permissions', () => {
       human_summary:'Multi-clause rule summary.',
     };
     await assertSucceeds(updateDoc(at('carer','homes/home/rules/r1'),{compiled:denseCompiled,state:'needs_clarification',version:3,updatedAt:Date.now()}));
+    // Counting / area / activity / posture clauses.
+    const counting = {...compiled.clauses[0], event_type:'left_through', zone_name:'bathroom door', activity_kind:null, posture:null, count:{op:'more_than',n:4}};
+    const activity = {...compiled.clauses[0], event_type:'activity', activity_kind:'eating_or_drinking', posture:null, count:{op:'fewer_than',n:1}};
+    const posture = {...compiled.clauses[0], event_type:'posture', posture:'lying', duration_min:120, activity_kind:null, count:null};
+    await assertSucceeds(updateDoc(at('carer','homes/home/rules/r1'),{compiled:{...compiled,clauses:[counting,activity,posture]},version:4,updatedAt:Date.now()}));
+    const personRule = {...compiled.clauses[0], event_type:'activity', activity_kind:'eating_or_drinking', person:'Mom', posture:null, count:null};
+    await assertSucceeds(updateDoc(at('carer','homes/home/rules/r1'),{compiled:{...compiled,clauses:[personRule]},version:4,updatedAt:Date.now()}));
+    await assertFails(updateDoc(at('carer','homes/home/rules/r1'),{compiled:{...compiled,clauses:[{...personRule,person:'x'.repeat(61)}]},version:4,updatedAt:Date.now()}));
+    const unattended = {...compiled.clauses[0], event_type:'zone_empty', zone_name:'cashier counter', duration_min:10, activity_kind:null, posture:null, count:null};
+    const visual = {...compiled.clauses[0], event_type:'visual_check', zone_name:null, visual_question:'Is the person knitting?', activity_kind:'knitting', posture:null, count:{op:'track',n:null}};
+    await assertSucceeds(updateDoc(at('carer','homes/home/rules/r1'),{compiled:{...compiled,clauses:[unattended,visual]},version:4,updatedAt:Date.now()}));
+    for (const bad of [{...counting,count:{op:'lots',n:4}},{...counting,count:{op:'more_than',n:5000}},{...counting,count:{op:'track',n:null,extra:1}},
+      {...activity,activity_kind:'Bad Kind!'},{...posture,posture:'x'.repeat(30)},{...counting,event_type:'teleport'}])
+      await assertFails(updateDoc(at('carer','homes/home/rules/r1'),{compiled:{...compiled,clauses:[bad]},version:5,updatedAt:Date.now()}));
     await assertSucceeds(deleteDoc(at('carer','homes/home/rules/r1')));
     // Locked built-in rule cannot be deleted, unlocked, or paused.
     await env.withSecurityRulesDisabled(async ctx=>{

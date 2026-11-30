@@ -6,7 +6,7 @@
  * development builds the sandbox page exposes `window.lookoutEval.rules()` for this.
  */
 import { compileRule, type CompileAskTextFn, type CompileRuleResult } from '@/rules/compile';
-import { CORPUS_ZONES, RULE_CORPUS, type RuleCase } from './ruleCorpus';
+import { CORPUS_PEOPLE, CORPUS_ZONES, RULE_CORPUS, type RuleCase } from './ruleCorpus';
 
 export interface FieldCheck {
   field: string;
@@ -57,6 +57,26 @@ export function scoreRuleCase(c: RuleCase, res: CompileRuleResult): RuleCaseScor
     const actual = compiled.clauses.some(cl => Boolean(cl.visual_question?.trim()));
     check('visual', e.visual, actual, actual === e.visual);
   }
+  if (e.countOp !== undefined) {
+    const actual = compiled.clauses.find(cl => cl.count)?.count?.op ?? null;
+    check('countOp', e.countOp, actual, actual === e.countOp);
+  }
+  if (e.countN !== undefined) {
+    const actual = compiled.clauses.find(cl => cl.count)?.count?.n ?? null;
+    check('countN', e.countN, actual, actual === e.countN);
+  }
+  if (e.activity !== undefined) {
+    const actual = compiled.clauses.find(cl => cl.activity_kind)?.activity_kind ?? null;
+    check('activity', e.activity, actual, actual === e.activity);
+  }
+  if (e.posture !== undefined) {
+    const actual = compiled.clauses.find(cl => cl.posture)?.posture ?? null;
+    check('posture', e.posture, actual, actual === e.posture);
+  }
+  if (e.person !== undefined) {
+    const actual = compiled.clauses.find(cl => cl.person)?.person ?? null;
+    check('person', e.person, actual, actual === e.person);
+  }
   if (e.unsupported !== undefined) {
     const actual = compiled.unsupported.length > 0;
     check('unsupported', e.unsupported, actual, actual === e.unsupported);
@@ -78,7 +98,7 @@ export async function runRuleCompileEval(
   const cases: RuleCaseScore[] = [];
   for (const c of corpus) {
     try {
-      const res = await compileRule({ text: c.text, zones: CORPUS_ZONES, origin: 'hub', askText });
+      const res = await compileRule({ text: c.text, zones: CORPUS_ZONES, people: CORPUS_PEOPLE, origin: 'hub', askText });
       cases.push(scoreRuleCase(c, res));
     } catch (err) {
       cases.push({ id: c.id, pass: false, checks: [], error: err instanceof Error ? err.message : String(err) });

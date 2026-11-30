@@ -8,7 +8,7 @@ import type { AlertDoc, InferenceRoute, NoteDoc } from '@contract/types';
 import type { AiLogEntry, DetectorEvent } from '@/types/app';
 
 const eventNames: Record<string, string> = {
-  person_arrived: 'Person detected', person_left: 'Person no longer tracked', tracking_lost: 'Tracking lost inside the scene',
+  person_arrived: 'Person detected', activity_change: 'Activity', person_left: 'Person no longer tracked', tracking_lost: 'Tracking lost inside the scene',
   tracking_restored: 'Person tracking recovered', possible_fall: 'Possible fall detected', help_gesture: 'Help gesture detected',
   fall_resolved: 'Person got back up', zone_entry: 'Entered an area', zone_exit: 'Left an area',
   absence: 'Absence threshold reached', still_too_long: 'Stillness threshold reached',

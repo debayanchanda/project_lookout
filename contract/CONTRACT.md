@@ -140,7 +140,7 @@ Mobile **writes**: `members/{ownUid}.fcmTokens`, alert acknowledgement fields, `
 ---
 
 ## 7. Notes, rollups and Ask
-**Notes:** `homes/{homeId}/notes` ordered by `detectedAt`. A note covers `detectedAt` → `untilAt` (notes get extended while the same activity continues, so **listen**, don't fetch once).
+**Notes:** `homes/{homeId}/notes` ordered by `detectedAt`. A note may carry optional `details` (`NoteDetails` in `contract/types.ts`): what triggered it, stance, activity with confidence and evidence, objects in hand, movement level, people in view, seconds per posture, and the update count. Readers must tolerate the field being absent and ignore unknown keys. A note may also carry `personId` and `personName`: the enrolled person recognized by face on the hub (opt-in, caregiver-approved names only). Absent means "someone"; display "Mom · eating or drinking" when present. A note covers `detectedAt` → `untilAt` (notes get extended while the same activity continues, so **listen**, don't fetch once).
 
 **Rollups:** one per hour, ID `yyyymmddHH` in home time; `text` ≤ 200 chars.
 
@@ -170,6 +170,14 @@ Notes (time range | zone | activity | concern):
 Hourly summaries for earlier periods:
 08:00 | Up and about, made breakfast.
 ```
+- When a note has `details`, append its observed detail to the activity column in brackets, e.g. `eating or drinking (cup in hand; sitting 40 min, standing 3 min; very still)`. Build the bracket in this order, joined by `; ` and skipping empty parts:
+  1. the first two `evidence` items, joined by `; `;
+  2. if two or more postures in `postureSec` lasted at least 60 s, the longest three as `<posture> <minutes> min`, joined by `, `;
+  3. `very still` when `motion` is `still`;
+  4. `<n> people in view` when `peopleInView` ≥ 2.
+
+  Web: `noteDetailText` in `src/timeline/notes.ts`. Mobile: `NoteDetails.toContextText` in `mobile/lib/models/timeline.dart`.
+- When a note has `personName`, prefix the activity column with it: `Mom: eating or drinking (cup in hand)`.
 - Use notes for the asked range; use rollups for anything older than 3 h if needed.
 - **Token budget:** keep the whole prompt under **3,000 tokens on Android** and **3,500 on iOS** (estimate chars/4). Over budget → rollups only → still over → skip to step 2/3.
 

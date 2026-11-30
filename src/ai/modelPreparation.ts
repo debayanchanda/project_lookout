@@ -219,7 +219,11 @@ export function createModelPreparation(deps: {
       if (subscribers === 1) {
         void check();
         timer = setInterval(() => {
-          if (state.status !== "ready") void check();
+          // Keep following a download, but never retry a failed initialization in the
+          // background: when Chrome reports the model available yet cannot open a session,
+          // each retry starts the model again ("unable to create new session") and starves
+          // the camera's pose model of CPU. The user can retry from the preparation button.
+          if (state.status !== "ready" && state.status !== "error") void check();
         }, 5000);
       }
       return () => {

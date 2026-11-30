@@ -148,6 +148,36 @@ export interface NoteDoc {
   source: InferenceRoute;
   latencyMs?: number;
   simulated?: boolean;                           // demo homes
+  details?: NoteDetails;                         // optional structured observation data
+  personId?: string;                             // enrolled person recognized by face (opt-in)
+  personName?: string;                           // their caregiver-given name, e.g. "Mom"
+}
+
+/**
+ * Structured, bounded data behind a note (all optional; readers must ignore unknown keys).
+ * Everything here is observed on the hub's device: no images, no identities.
+ */
+export interface NoteDetails {
+  /** What caused the note to be written. */
+  trigger?: "arrived" | "zone_entry" | "zone_exit" | "posture_change" | "activity" | "heartbeat" | "safety_event" | "absence" | "empty" | "rule_count";
+  /** Finer body stance than `posture`, e.g. "reclining", "kneeling", "squatting". */
+  stance?: string;
+  /** Activity id, e.g. "eating_or_drinking", "phone_call", "reading". */
+  activityKind?: string;
+  /** "likely" = object in hand or strong cue; "possible" = pose cue only. */
+  confidence?: "likely" | "possible";
+  /** Short evidence, e.g. "cup in hand" (≤ 4 items, ≤ 80 chars each). */
+  evidence?: string[];
+  /** Objects seen in the person's hands (≤ 6 labels). */
+  objects?: string[];
+  /** Typical movement over the note's span. */
+  motion?: "still" | "light" | "active";
+  /** Most people in view at once during the note (0–10). */
+  peopleInView?: number;
+  /** Seconds spent in each posture/stance during the note, e.g. { sitting: 2400, standing: 180 }. */
+  postureSec?: Record<string, number>;
+  /** How many times the note was extended with new observations. */
+  updates?: number;
 }
 
 export interface RollupDoc {                     // homes/{homeId}/rollups/{yyyymmddHH}
@@ -209,7 +239,14 @@ export interface RuleClause {
     | "possible_fall"
     | "help_gesture"
     | "absence"
-    | "still_too_long";
+    | "still_too_long"
+    | "zone_dwell"        // stayed in an area for duration_min
+    | "left_through"      // left the view through an area (e.g. went through a door)
+    | "arrived_through"   // came into view through an area
+    | "activity"          // activity_kind seen (eating_or_drinking, phone_call, ...)
+    | "posture"           // took / held a posture or stance (lying, reclining, ...)
+    | "zone_empty"        // nobody in an area for duration_min
+    | "visual_check";     // on-device AI checks visual_question ~1/min; activity_kind = label
   zone_name: string | null;
   schedule: {
     all_day: boolean;
@@ -219,6 +256,12 @@ export interface RuleClause {
   };
   duration_min: number | null;
   visual_question: string | null;
+  activity_kind?: string | null;
+  posture?: string | null;
+  /** Count matches per schedule window instead of alerting on each. */
+  count?: { op: "track" | "more_than" | "at_least" | "fewer_than"; n: number | null } | null;
+  /** Only for this enrolled person (face recognition name, e.g. "Mom"); null = anyone. */
+  person?: string | null;
 }
 
 export interface RuleDoc {                       // homes/{homeId}/rules/{ruleId}

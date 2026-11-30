@@ -136,4 +136,116 @@ void main() {
       expect(res.ambiguities.join(' '), contains('5 and 720'));
     });
   });
+
+  group('Area-aware counting rules', () {
+    const areas = ['bathroom door', 'kitchen', 'sofa'];
+
+    test('resolves loose area names and reports ambiguity', () {
+      expect(resolveAreaName('Bathroom', areas).match, 'bathroom door');
+      expect(resolveAreaName('the kitchens', areas).match, 'kitchen');
+      final amb = resolveAreaName('door', ['bathroom door', 'front door']);
+      expect(amb.match, isNull);
+      expect(amb.candidates, ['bathroom door', 'front door']);
+    });
+
+    test('keeps counting clauses and maps "bathroom" to the drawn door', () {
+      final res = RuleCompiler.validateCompiledRule(
+        parsed: {
+          'clauses': [
+            {
+              'event_type': 'left_through',
+              'zone_name': 'bathroom',
+              'schedule': {'all_day': false, 'start_hhmm': '22:00', 'end_hhmm': '06:00'},
+              'duration_min': null,
+              'visual_question': null,
+              'activity_kind': null,
+              'posture': null,
+              'count': {'op': 'more_than', 'n': 4},
+            }
+          ],
+          'ambiguities': <String>[],
+          'unsupported': <String>[],
+          'human_summary': 'Alert if more than 4 bathroom visits overnight.',
+        },
+        originalText: 'more than 4 bathroom visits between 10pm and 6am',
+        availableZones: areas,
+        source: 'on_device',
+        latencyMs: 300,
+      );
+      expect(res.ambiguities, isEmpty);
+      final c = res.clauses.single;
+      expect(c.zoneName, 'bathroom door');
+      expect(c.toMap()['count'], {'op': 'more_than', 'n': 4});
+      expect(c.qualifiers.last, 'Alert when more than 4 each time window');
+    });
+
+    test('asks for a posture, an area, or a number when missing', () {
+      final res = RuleCompiler.validateCompiledRule(
+        parsed: {
+          'clauses': [
+            {'event_type': 'posture', 'posture': 'flying', 'schedule': {'all_day': true}},
+            {'event_type': 'zone_dwell', 'schedule': {'all_day': true}, 'duration_min': 30},
+            {'event_type': 'activity', 'activity_kind': 'reading', 'schedule': {'all_day': true},
+              'count': {'op': 'at_least', 'n': null}},
+          ],
+          'ambiguities': <String>[],
+          'unsupported': <String>[],
+          'human_summary': '',
+        },
+        originalText: 'rules',
+        availableZones: areas,
+        source: 'on_device',
+        latencyMs: 300,
+      );
+      expect(res.ambiguities.any((a) => a.startsWith('Which posture')), isTrue);
+      expect(res.ambiguities.any((a) => a.startsWith('Which area')), isTrue);
+      expect(res.ambiguities.any((a) => a.startsWith('What number')), isTrue);
+    });
+  });
+
+  group('Unattended areas and AI-checked activities', () {
+    test('keeps zone_empty and visual_check clauses and normalises the label', () {
+      final res = RuleCompiler.validateCompiledRule(
+        parsed: {
+          'clauses': [
+            {'event_type': 'zone_empty', 'zone_name': 'counter', 'schedule': {'all_day': true}, 'duration_min': 10},
+            {'event_type': 'visual_check', 'schedule': {'all_day': true},
+              'activity_kind': 'Watering Plants', 'visual_question': 'Is the person watering the plants?'},
+          ],
+          'ambiguities': <String>[],
+          'unsupported': <String>[],
+          'human_summary': 'x',
+        },
+        originalText: 'x',
+        availableZones: const ['cashier counter'],
+        source: 'on_device',
+        latencyMs: 1,
+      );
+      expect(res.ambiguities, isEmpty);
+      expect(res.clauses[0].zoneName, 'cashier counter');
+      expect(res.clauses[0].eventDisplayLabel, 'Area unattended');
+      expect(res.clauses[1].activityKind, 'watering_plants');
+      expect(res.clauses[1].qualifiers.first, 'watering_plants'.replaceAll('_', ' '));
+    });
+
+    test('asks for a question and a duration when missing', () {
+      final res = RuleCompiler.validateCompiledRule(
+        parsed: {
+          'clauses': [
+            {'event_type': 'zone_empty', 'zone_name': 'cashier counter', 'schedule': {'all_day': true}},
+            {'event_type': 'visual_check', 'schedule': {'all_day': true}, 'activity_kind': 'knitting'},
+          ],
+          'ambiguities': <String>[],
+          'unsupported': <String>[],
+          'human_summary': 'x',
+        },
+        originalText: 'x',
+        availableZones: const ['cashier counter'],
+        source: 'on_device',
+        latencyMs: 1,
+      );
+      expect(res.ambiguities.any((a) => a.startsWith('After how many minutes')), isTrue);
+      expect(res.ambiguities.any((a) => a.startsWith('What should the camera look for')), isTrue);
+    });
+  });
 }

@@ -7,7 +7,9 @@
  * the real Hub pipeline and scores the output against these labels.
  */
 import type { Posture, Zone } from '@contract/types';
-import type { DetectorEventType, PoseFrame } from '@/types/app';
+import type { DetectorEventType, PoseFrame, Stance } from '@/types/app';
+import type { ActivityOptions } from '@/activity/recognizer';
+import type { ActivityKind, ObjectFrame } from '@/activity/types';
 
 export interface LabeledPerson {
   /** Stable label used in reports, e.g. "A". */
@@ -23,6 +25,10 @@ export interface PostureSegment {
   /** Exclusive end, monotonic ms. Transitions between segments are left unlabeled. */
   toMs: number;
   posture: Posture;
+  /** Other predictions that count as correct when the view cannot settle it (e.g. 'unclear'). */
+  accept?: Posture[];
+  /** When set, the fine stance must match too (e.g. 'reclining' within 'sitting'). */
+  stance?: Stance;
 }
 
 export interface ExpectedEvent {
@@ -42,10 +48,22 @@ export interface ScenarioLabels {
   forbiddenEvents?: DetectorEventType[];
 }
 
+export interface ActivitySegment {
+  person: string;
+  fromMs: number;
+  toMs: number;
+  /** Expected activity; null = nothing should be reported (false-positive check). */
+  kind: ActivityKind | null;
+}
+
 export interface EvalScenario {
   name: string;
   description: string;
   frames: PoseFrame[];
   zones: Zone[];
   labels: ScenarioLabels;
+  /** Object detections over time (~1/s); absent = detector unavailable. */
+  objects?: ObjectFrame[];
+  activities?: ActivitySegment[];
+  activityOptions?: ActivityOptions;
 }

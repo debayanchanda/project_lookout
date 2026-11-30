@@ -15,6 +15,7 @@
  */
 import type { NoteDoc, RollupDoc } from '@contract/types';
 import { formatHomeDateHeading, formatHomeTime } from './timeParse';
+import { noteDetailText } from './notes';
 
 const EN_DASH = '\u2013';
 const THREE_HOURS_MS = 3 * 3_600_000;
@@ -35,7 +36,12 @@ function formatNoteLine(note: NoteDoc, tz: string): string {
   const start = formatHomeTime(note.detectedAt, tz);
   const end = formatHomeTime(note.untilAt, tz);
   const zone = note.zone?.trim() || 'room';
-  return `${start}${EN_DASH}${end} | ${zone} | ${note.activity} | ${note.concern}`;
+  // CONTRACT §7.1: observed details ride in the activity column, e.g.
+  // "eating or drinking (cup in hand; very still)". Mobile builds the same suffix.
+  const detail = noteDetailText(note.details);
+  const who = note.personName ? `${note.personName}: ` : '';
+  const activity = `${who}${detail ? `${note.activity} (${detail})` : note.activity}`;
+  return `${start}${EN_DASH}${end} | ${zone} | ${activity} | ${note.concern}`;
 }
 
 function formatRollupLine(rollup: RollupDoc, tz: string): string {

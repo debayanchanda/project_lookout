@@ -34,8 +34,19 @@ export interface FramingScore {
   meanZoom: number;
 }
 
+export interface ActivityScore {
+  /** Labeled frames scored. */
+  total: number;
+  correct: number;
+  /** Frames where an activity was reported but the label says a different one or none. */
+  falseReports: number;
+  /** Frames where the labeled activity was missing. */
+  missed: number;
+}
+
 export interface ScenarioScore {
   scenario: string;
+  activity: ActivityScore;
   postureCorrect: number;
   postureTotal: number;
   /** Labeled frames where the person had no visible track. */
@@ -90,10 +101,13 @@ export function scoreScenario(scenario: EvalScenario, result: ReplayResult): Sce
       total += 1;
       const sample = (byTime.get(frame.t) ?? []).find(s => mapping.get(s.trackId) === person.id);
       const predicted: Posture | 'missing' = sample?.posture ?? 'missing';
-      const row = (confusion[seg.posture] ??= {});
-      row[predicted] = (row[predicted] ?? 0) + 1;
+      const label = (seg.stance ?? seg.posture) as Posture;
+      const shown = (seg.stance ? sample?.stance ?? predicted : predicted) as Posture | 'missing';
+      const row = (confusion[label] ??= {});
+      row[shown] = (row[shown] ?? 0) + 1;
+      const stanceOk = !seg.stance || sample?.stance === seg.stance;
       if (predicted === 'missing') missing += 1;
-      else if (predicted === seg.posture) correct += 1;
+      else if ((predicted === seg.posture && stanceOk) || seg.accept?.includes(predicted)) correct += 1;
     }
   }
 
@@ -115,8 +129,22 @@ export function scoreScenario(scenario: EvalScenario, result: ReplayResult): Sce
 
   const framing = scoreFraming(scenario, result, mapping);
 
+  const activity: ActivityScore = { total: 0, correct: 0, falseReports: 0, missed: 0 };
+  for (const seg of scenario.activities ?? []) {
+    for (const frame of scenario.frames) {
+      if (frame.t < seg.fromMs || frame.t >= seg.toMs) continue;
+      const sample = (byTime.get(frame.t) ?? []).find(s => mapping.get(s.trackId) === seg.person);
+      activity.total += 1;
+      const got = sample?.activity ?? null;
+      if (got === seg.kind) activity.correct += 1;
+      else if (got !== null) activity.falseReports += 1;
+      else activity.missed += 1;
+    }
+  }
+
   return {
     scenario: scenario.name,
+    activity,
     postureCorrect: correct,
     postureTotal: total,
     postureMissing: missing,
@@ -159,6 +187,10 @@ function scoreFraming(scenario: EvalScenario, result: ReplayResult, mapping: Map
 
 export interface EvalSummary {
   postureAccuracy: number;
+  /** Share of labeled activity frames reported correctly (null if none labeled). */
+  activityAccuracy: number | null;
+  /** Frames with a wrong or unwarranted activity report. */
+  activityFalseReports: number;
   eventRecall: number;
   falsePositives: number;
   meanLatencyMs: number | null;
@@ -177,8 +209,12 @@ export function summarize(scores: ScenarioScore[]): EvalSummary {
   const contained = scores.reduce((n, s) => n + s.framing.containsTarget, 0);
   const aimed = scores.reduce((n, s) => n + s.framing.aimedRequests, 0);
   const right = scores.reduce((n, s) => n + s.framing.rightPerson, 0);
+  const at = scores.reduce((n, s) => n + s.activity.total, 0);
+  const ac = scores.reduce((n, s) => n + s.activity.correct, 0);
   return {
     postureAccuracy: pt ? pc / pt : 1,
+    activityAccuracy: at ? ac / at : null,
+    activityFalseReports: scores.reduce((n, s) => n + s.activity.falseReports, 0),
     eventRecall: evs.length ? hits.length / evs.length : 1,
     falsePositives: scores.reduce((n, s) => n + s.falsePositives.length, 0),
     meanLatencyMs: lat.length ? lat.reduce((a, b) => a + b, 0) / lat.length : null,
@@ -196,19 +232,20 @@ export function formatReport(scores: ScenarioScore[]): string {
   const lines: string[] = [
     '## Lookout CV eval',
     '',
-    `Posture accuracy **${pct(sum.postureAccuracy)}** · Safety-event recall **${pct(sum.eventRecall)}** · ` +
+    `Posture accuracy **${pct(sum.postureAccuracy)}** · Activity accuracy **${pct(sum.activityAccuracy)}** (false reports ${sum.activityFalseReports} frames) · Safety-event recall **${pct(sum.eventRecall)}** · ` +
       `False positives **${sum.falsePositives}** · Mean latency **${sum.meanLatencyMs === null ? 'n/a' : `${Math.round(sum.meanLatencyMs)} ms`}** · ` +
       `ID switches **${sum.idSwitches}** · Crop contains target **${pct(sum.framingContainment)}** · Crop aimed at right person **${pct(sum.framingRightPerson)}**`,
     '',
-    '| Scenario | Posture | Events (hit/expected) | Latency | False positives | ID switches | Crops (zoom) |',
-    '|---|---|---|---|---|---|---|',
+    '| Scenario | Posture | Activity (correct / false / missed frames) | Events (hit/expected) | Latency | False positives | ID switches | Crops (zoom) |',
+    '|---|---|---|---|---|---|---|---|',
   ];
   for (const s of scores) {
     const hits = s.events.filter(e => e.detected);
     const lat = hits.map(e => `${e.latencyMs} ms`).join(', ') || '–';
     const fp = s.falsePositives.map(e => `${e.type}@${e.t}`).join(', ') || '0';
     const crops = s.framing.focused ? `${s.framing.focused} (${s.framing.meanZoom.toFixed(1)}×)` : '0';
-    lines.push(`| ${s.scenario} | ${pct(s.postureTotal ? s.postureCorrect / s.postureTotal : 1)} | ${hits.length}/${s.events.length} | ${lat} | ${fp} | ${s.idSwitches} | ${crops} |`);
+    const act = s.activity.total ? `${pct(s.activity.correct / s.activity.total)} (${s.activity.correct}/${s.activity.falseReports}/${s.activity.missed})` : '–';
+    lines.push(`| ${s.scenario} | ${pct(s.postureTotal ? s.postureCorrect / s.postureTotal : 1)} | ${act} | ${hits.length}/${s.events.length} | ${lat} | ${fp} | ${s.idSwitches} | ${crops} |`);
   }
   lines.push('', '### Posture confusion (label → predicted frames)', '');
   const merged: Confusion = {};

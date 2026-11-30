@@ -40,7 +40,11 @@ import { HelpDetector } from '@/detect/help';
 import { StillDetector } from '@/detect/still';
 import { ZoneTracker, zonesAt } from '@/detect/zones';
 import { HUB_VERSION } from '@/hub/heartbeat';
-import { effectiveRules, RuleEngine } from '@/rules/engine';
+import { effectiveRules, RuleEngine, type CounterStore, type CountUpdate, type RuleCounter } from '@/rules/engine';
+import { DurationTracker } from '@/detect/dwell';
+import { ZoneOccupancy } from '@/detect/occupancy';
+import { VisualCheckScheduler } from '@/rules/visualChecks';
+import { IdentityBinder, type BoundIdentity, type IdentityObservation } from '@/people/identity';
 import type { NoteWriter } from '@/timeline/notes';
 import { formatHomeTime } from '@/timeline/timeParse';
 import { CoverageMonitor } from '@/vision/coverage';
@@ -53,10 +57,18 @@ import { FrameRingBuffer, PrivacyModeError, type BufferedFrame, type GrabbedFram
 import { FOCUS_PROMPT_NOTE, bboxToRect, focusForTarget, type FrameFocus } from '@/vision/crop';
 import { TRACK_LOST_MS, Tracker } from '@/vision/tracker';
 import { TrackingContinuity } from '@/vision/continuity';
+import { ActivityRecognizer } from '@/activity/recognizer';
+import { activityLabel, type ActivityState, type ObjectFrame } from '@/activity/types';
 
 export interface PipelineSnapshot {
   tracks: Track[];
   featuresByTrack: Record<string, FeatureSample>;
+  /** Current activity per visible track (absent when none is evident). */
+  activitiesByTrack: Record<string, ActivityState>;
+  /** Counting rules' current windows ("bathroom visits tonight: 3"). */
+  ruleCounters: RuleCounter[];
+  /** Enrolled people recognized on tracks (face recognition), by track id. */
+  identitiesByTrack: Record<string, BoundIdentity>;
   openEpisodes: Episode[];
   coverage: CoverageHealth;
   fps: number;
@@ -83,6 +95,12 @@ export interface PipelineDeps {
   grabFrame?: (request?: { focus?: FrameFocus }) => Promise<GrabbedFrame | null>;
   /** Crops an already-buffered JPEG to a focus region; null when unsupported. */
   cropFrame?: (base64: string, focus: FrameFocus) => Promise<GrabbedFrame | null>;
+  /** Latest on-device object detection (activity layer); null/absent = pose cues only. */
+  getObjects?: () => ObjectFrame | null;
+  /** Activity recognizer tuning (e.g. shorter sleep threshold in demos). */
+  activityOptions?: ConstructorParameters<typeof ActivityRecognizer>[0];
+  /** Persists counting-rule counters across hub reloads (e.g. localStorage). */
+  counterStore?: CounterStore;
   onNoteError?: (error: unknown) => void;
   onSnapshot?: (snap: PipelineSnapshot) => void;
   onEvent?: (ev: DetectorEvent) => void;
@@ -100,6 +118,8 @@ export interface PipelineController {
   resetTracking?(): void;
   handleVisibilityChange(hidden: boolean): void;
   getSnapshot(): PipelineSnapshot;
+  /** A recognized face matched an enrolled person near this track. */
+  observeIdentity?(obs: Omit<IdentityObservation, 't'>): void;
 }
 
 const MAX_FEATURE_HISTORY = 150;
@@ -150,7 +170,40 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     stillMin: deps.config.detect.stillMin,
     timezone: deps.getTimezone?.() ?? 'UTC',
   });
-  let ruleEngine = new RuleEngine();
+  const RULE_TICK_MS = 5_000;
+  let lastRuleTickAt = -Infinity;
+  const onCount = (update: CountUpdate) => {
+    if (stopped) return;
+    const rule = deps.getRules?.().find(r => r.id === update.counter.ruleId);
+    const clause = rule?.compiled.clauses[update.counter.clauseIndex];
+    if (!rule || !clause) return;
+    const tz = deps.getTimezone?.() ?? 'UTC';
+    const epochMs = update.event.detectedAt ?? clock.epochMs();
+    enqueueNote(() => deps.noteWriter.onCount(update, clause, epochMs, tz));
+  };
+  const newRuleEngine = () => new RuleEngine({ onCount, ...(deps.counterStore ? { store: deps.counterStore } : {}) });
+  let ruleEngine = newRuleEngine();
+  let durations = new DurationTracker();
+  const occupancy = new ZoneOccupancy();
+  const identities = new IdentityBinder();
+  /** Events produced asynchronously (AI visual checks), handled with the next frame. */
+  let asyncEvents: DetectorEvent[] = [];
+  const visualChecks = new VisualCheckScheduler({
+    router: deps.router,
+    grabForTarget: (trackId) => grabForTarget(trackId),
+    getPolicy: () => effectivePolicy(),
+    emit: (ev) => { if (!stopped) asyncEvents.push(ev); },
+  });
+  /** Areas named by active rules: only these get "unattended / away" notes. */
+  const ruleAreas = (): Set<string> => new Set(
+    effectiveRules(deps.getRules?.() ?? [])
+      .filter(r => r.state === 'active')
+      .flatMap(r => r.compiled?.clauses ?? [])
+      .map(c => (c.zone_name ?? '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+  let activities = new ActivityRecognizer(deps.activityOptions);
+  let activitiesByTrack: Record<string, ActivityState> = {};
   const frameRingBuffer = new FrameRingBuffer({
     maxFrames: 61,
     minIntervalMs: FRAME_GRAB_INTERVAL_MS,
@@ -161,6 +214,14 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   const featureHistories = new Map<string, FeatureSample[]>();
   const lastZoneByTrack = new Map<string, string | undefined>();
   const presentTrackIds = new Set<string>();
+  /** First sighting and visible-frame count per track, to ignore brief ghost detections. */
+  const trackSightings = new Map<string, { first: number; frames: number }>();
+  /** A track becomes a person (arrivals, areas, activities, notes) after this much evidence.
+   *  Misplaced pose estimates can persist ~1.7 s (seen on the real fall clip), so 2 s; the
+   *  frame minimum stays low so a slow, busy device (a few FPS) is not delayed further.
+   *  Safety detectors (fall, help, stillness) still see every track from its first frame. */
+  const CONFIRM_FRAMES = 3;
+  const CONFIRM_MS = 2000;
   const notifiedAlertIds = new Set<string>();
   const pendingTasks = new Set<Promise<unknown>>();
 
@@ -241,6 +302,9 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         bbox: { ...t.bbox },
       })),
       featuresByTrack: { ...featuresByTrack },
+      activitiesByTrack: { ...activitiesByTrack },
+      ruleCounters: ruleEngine.getCounters(),
+      identitiesByTrack: identities.all(),
       openEpisodes: episodeManager.getActive(),
       coverage: { ...coverage },
       fps,
@@ -602,6 +666,9 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   async function reviewIncident(alertId:string, ev:DetectorEvent):Promise<void> {
     const epoch = generation;
     if (deps.privacy.active()) return;
+    // The review questions describe a person's help gesture, absence or stillness; other
+    // rule events (areas, counts, AI-checked activities) have nothing for them to check.
+    if (ev.type !== 'help_gesture' && ev.type !== 'absence' && ev.type !== 'still_too_long') return;
     const current = await grabForTarget(ev.type === 'absence' ? undefined : ev.trackId);
     if (!current || stopped || epoch!==generation) return;
     const sample=featuresByTrack[ev.trackId];
@@ -613,12 +680,20 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   }
 
   async function handleDetectorEvent(ev: DetectorEvent): Promise<void> {
+    // Attribute the event to a recognized person ("Mom"), if any.
+    if (!ev.personName) {
+      const who = identities.get(ev.trackId, clock.now());
+      if (who) { ev.personId = who.personId; ev.personName = who.name; }
+    }
     const epochMs = ev.detectedAt ?? clock.epochMs();
     const tz = deps.getTimezone?.() ?? 'UTC';
     const sample = featuresByTrack[ev.trackId];
     const posture: Posture | undefined = ev.posture ?? sample?.posture;
 
-    deps.onEvent?.(ev);
+    // Fill the fine stance for posture rules ("when she reclines").
+    if (ev.stance === undefined && featuresByTrack[ev.trackId]?.stance) ev.stance = featuresByTrack[ev.trackId]!.stance;
+    // Minute-by-minute duration events feed rules only; they are not news for the UI.
+    if (ev.type !== 'zone_dwell' && ev.type !== 'posture_hold' && ev.type !== 'zone_vacant') deps.onEvent?.(ev);
 
     switch (ev.type) {
       case 'possible_fall':
@@ -695,6 +770,11 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         break;
     }
 
+    // "Counter unattended 10:02–10:15": only for areas a rule cares about.
+    if (ev.type === 'zone_reoccupied' && ev.zone && ruleAreas().has(ev.zone.trim().toLowerCase())) {
+      enqueueNote(() => deps.noteWriter.onAway({ ...ev, detectedAt: epochMs }, tz));
+    }
+
     const matchedRule = evaluateCustomRules(ev, epochMs, tz);
     // Minute-by-minute duration observations drive thresholds, not repeated timeline entries.
     if (deps.getRules && !matchedRule &&
@@ -728,7 +808,10 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
 
     const visibleTracks = tracks.filter((tr) => tr.lostForMs === 0);
     const activeTrackIds = new Set(tracks.map((tr) => tr.id));
-    const events: DetectorEvent[] = [];
+    const events: DetectorEvent[] = asyncEvents;
+    asyncEvents = [];
+    const occupiedAreas = new Set<string>();
+    const checkSubjects: Array<{ trackId: string; zones: string[] }> = [];
 
     // Buffer a frame periodically while someone is visible or an episode is active.
     if (visibleTracks.length > 0 || episodeManager.getActive().length > 0) {
@@ -766,7 +849,9 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       if (exitHit) {
         lastExitZone = exitHit.name;
       }
-      if (hitZones.some((z) => z.type === 'bed') && sample.low) {
+      // Lying, or sitting/reclining on the bed: disappearing from there (e.g. under the
+      // covers) is going to bed, not an unexplained absence.
+      if (hitZones.some((z) => z.type === 'bed') && (sample.low || sample.posture === 'sitting')) {
         anyoneLyingInBed = true;
       }
 
@@ -775,7 +860,12 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         primaryZone = zoneName;
       }
 
-      if (!presentTrackIds.has(tr.id)) {
+      const sighting = trackSightings.get(tr.id) ?? { first: frame.t, frames: 0 };
+      sighting.frames += 1;
+      trackSightings.set(tr.id, sighting);
+      const confirmed = sighting.frames >= CONFIRM_FRAMES && frame.t - sighting.first >= CONFIRM_MS;
+
+      if (confirmed && !presentTrackIds.has(tr.id)) {
         presentTrackIds.add(tr.id);
         events.push({
           type: 'person_arrived',
@@ -785,14 +875,52 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
           zone: zoneName,
           posture: sample.posture,
         });
+        // Back through a doorway they left by: one "away" span.
+        events.push(...occupancy.onPersonArrived(hitZones.find(z => z.type === 'exit'), tr.id, frame.t, epochMs));
+      }
+      if (confirmed) {
+        for (const z of hitZones) occupiedAreas.add(z.name);
+        checkSubjects.push({ trackId: tr.id, zones: hitZones.map(z => z.name) });
       }
 
-      events.push(...zoneTracker.update(tr.id, [sample.hipX, sample.hipY], zones, frame.t));
+      if (confirmed) events.push(...zoneTracker.update(tr.id, [sample.hipX, sample.hipY], zones, frame.t));
       events.push(...fallDetector.step(tr.id, sample, zones));
       events.push(...helpDetector.step(tr.id, tr.landmarks, frame.t, zoneName));
+      if (deps.getRules && confirmed) {
+        events.push(...durations.step(tr.id, frame.t, epochMs, hitZones.map(z => z.name), sample.posture, sample.stance));
+      }
       events.push(...stillDetector.step(tr.id, sample, zones, epochMs, {
         timezone: tz, observeDuration: Boolean(deps.getRules),
       }));
+
+      // Activity layer: describes what the person is doing; never drives safety alerts.
+      if (!confirmed) continue;
+      const activity = activities.step({
+        trackId: tr.id,
+        t: frame.t,
+        landmarks: tr.landmarks,
+        posture: sample.posture,
+        stance: sample.stance,
+        motionEnergy: sample.motionEnergy,
+        zoneTypes: hitZones.map(z => z.type),
+        objects: deps.privacy.active() ? null : deps.getObjects?.() ?? null,
+      });
+      if (activity.current) activitiesByTrack[tr.id] = activity.current;
+      else delete activitiesByTrack[tr.id];
+      if (activity.changed) {
+        events.push({
+          type: 'activity_change',
+          trackId: tr.id,
+          t: frame.t,
+          detectedAt: epochMs,
+          zone: zoneName,
+          posture: sample.posture,
+          detail: activity.changed.to
+            ? `${activityLabel(activity.changed.to)} (${activity.changed.to.evidence.join('; ')})`
+            : 'Previous activity no longer evident.',
+          activity: activity.changed.to,
+        });
+      }
     }
 
     // Synchronize inherited/moved episodes with EpisodeManager
@@ -831,6 +959,9 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
           detectedAt: epochMs,
           zone: lastZoneByTrack.get(prevId),
         });
+        const lastArea = lastZoneByTrack.get(prevId);
+        occupancy.onPersonLeft(zones.find(z => z.name === lastArea), prevId, frame.t, epochMs);
+        visualChecks.clearTrack(prevId, frame.t, epochMs);
       }
     }
 
@@ -844,7 +975,19 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         zoneTracker.clearTrack(trackId);
         helpDetector.clearTrack(trackId);
         stillDetector.clearTrack(trackId);
+        durations.clearTrack(trackId);
+        activities.clearTrack(trackId);
+        trackSightings.delete(trackId);
+        identities.clearTrack(trackId, clock.now());
+        delete activitiesByTrack[trackId];
       }
+    }
+
+    // Area occupancy (anyone): "unattended for N min" rules and away spans.
+    events.push(...occupancy.update(frame.t, epochMs, zones, occupiedAreas));
+    // Open-vocabulary activities: at most one AI visual check in flight.
+    if (deps.getRules && !privacyActive) {
+      visualChecks.step(frame.t, epochMs, tz, effectiveRules(deps.getRules()), checkSubjects);
     }
 
     const anyoneVisible = visibleTracks.length > 0;
@@ -868,6 +1011,15 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       await handleDetectorEvent(ev);
     }
 
+    // Rule clock: roll counting windows over and run end-of-window ("fewer than") checks.
+    if (deps.getRules && frame.t - lastRuleTickAt >= RULE_TICK_MS) {
+      lastRuleTickAt = frame.t;
+      const due = ruleEngine.tick({ rules: effectiveRules(deps.getRules()), tz, nowEpochMs: epochMs });
+      for (const match of due) {
+        trackTask(deps.alerts.onRuleMatch(match).then(id => emitAlertCreatedOnce(id)).catch(() => {}));
+      }
+    }
+
     lastMeanVisibility =
       visibleTracks.length > 0 ? visSum / visibleTracks.length : 1;
 
@@ -884,7 +1036,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     // Coalesce frame ticks while a write/model request is pending; never build a 15 FPS backlog.
     if (!noteTickPending) {
       noteTickPending = true;
-      const subjects = visibleTracks.map(tr=>({trackId:tr.id,posture:featuresByTrack[tr.id]!.posture,zone:lastZoneByTrack.get(tr.id),focus:focusForTrack(tr.id)}));
+      const subjects = visibleTracks.filter(tr => presentTrackIds.has(tr.id)).map(tr=>({trackId:tr.id,personId:identities.get(tr.id)?.personId,personName:identities.get(tr.id)?.name,posture:featuresByTrack[tr.id]!.posture,stance:featuresByTrack[tr.id]!.stance,activity:activitiesByTrack[tr.id],motionEnergy:featuresByTrack[tr.id]!.motionEnergy,zone:lastZoneByTrack.get(tr.id),focus:focusForTrack(tr.id)}));
       enqueueNote(async () => {
         await deps.noteWriter.tick(frame.t, epochMs, {
           personVisible: anyoneVisible, posture: primaryPosture, zone: primaryZone, subjects,
@@ -1012,16 +1164,28 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       helpDetector = new HelpDetector({ helpHoldSec: deps.config.detect.helpHoldSec });
       absenceTimer = new AbsenceTimer({ timezone: deps.getTimezone?.() ?? 'UTC' });
       stillDetector = new StillDetector({ stillMin: deps.config.detect.stillMin, timezone: deps.getTimezone?.() ?? 'UTC' });
-      ruleEngine = new RuleEngine();
+      ruleEngine = newRuleEngine();
+      durations = new DurationTracker();
+      occupancy.reset();
+      identities.reset();
+      visualChecks.reset();
+      asyncEvents = [];
+      activities = new ActivityRecognizer(deps.activityOptions);
+      activitiesByTrack = {};
       episodeManager.clear();
       for (const id of featureHistories.keys()) clearFeatureCache(id);
-      featureHistories.clear(); lastZoneByTrack.clear(); presentTrackIds.clear();
+      featureHistories.clear(); lastZoneByTrack.clear(); presentTrackIds.clear(); trackSightings.clear();
       frameRingBuffer.clear(); tracks = []; featuresByTrack = {};
       frameTimestamps = []; lastFrameGrabAt = -Infinity; lastTrackingReviewAt.clear();
       lastZone = undefined; lastExitZone = undefined; wasInBed = false;
     },
 
     handleVisibilityChange,
+
+    observeIdentity(obs) {
+      if (stopped || deps.privacy.active()) return;
+      identities.observe({ ...obs, t: clock.now() });
+    },
 
     getSnapshot,
   };

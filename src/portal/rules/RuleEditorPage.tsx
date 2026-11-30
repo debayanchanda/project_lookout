@@ -1,3 +1,7 @@
+import { EVENT_TYPE_LABELS, clauseQualifiers, exampleRules, insertAreaName } from '@/rules/describe';
+import { AreaChips } from '@/ui/AreaChips';
+import { createPeopleStore } from '@/people/store';
+import { usePeopleState } from '@/people/usePeople';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -34,17 +38,10 @@ const EXAMPLE_PROMPTS: readonly string[] = [
   'Alert when someone is near the doorway holding a cardboard box',
 ];
 
-const EVENT_TYPE_LABELS: Record<RuleEventType, string> = {
-  person_present: 'Person present',
-  zone_entry: 'Enters zone',
-  zone_exit: 'Leaves zone',
-  possible_fall: 'Possible fall',
-  help_gesture: 'Help gesture',
-  absence: 'No one seen',
-  still_too_long: 'No movement',
-};
+// Labels live in '@/rules/describe' (shared with the sandbox and rule lists).
 
 const COOLDOWN_OPTIONS = [5, 10, 30] as const;
+
 
 function formatSchedule(clause: RuleClause): string {
   const days =
@@ -95,8 +92,11 @@ function buildRecentDetectorEvents(notes: NoteDoc[]): DetectorEvent[] {
 export function RuleEditorPage() {
   const { ruleId } = useParams<{ ruleId?: string }>();
   const navigate = useNavigate();
-  const { homeId, routeHomeId, home, rules, notes, currentUid, repos, router, tz } =
+  const { homeId, routeHomeId, home, rules, notes, currentUid, repos, router, tz, isDemo } =
     usePortalSession();
+  // Names enrolled by face recognition, so rules can say "when Mom eats".
+  const peopleStore = useMemo(() => createPeopleStore(homeId, isDemo), [homeId, isDemo]);
+  const peopleNames = usePeopleState(peopleStore).people.map((p) => p.name);
 
   const textareaId = useId();
   const cooldownId = useId();
@@ -183,6 +183,7 @@ export function RuleEditorPage() {
       const res = await compileRule({
         text: trimmed,
         zones: home?.zones ?? [],
+        people: peopleNames,
         previousDraft: clarification ? (compiled ?? undefined) : undefined,
         clarification,
         origin: 'caregiver_device',
@@ -335,16 +336,18 @@ export function RuleEditorPage() {
             rows={3}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="e.g. Alert me when someone enters the doorway between 10 pm and 6 am"
+            placeholder="e.g. Count how many times she goes through the bathroom door"
             className="mt-1.5 w-full rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/60 px-4 py-3 text-sm text-[#171C26] placeholder:text-[#525D70]/75 focus:border-[#0F766E] focus:bg-white"
           />
         </div>
+
+        <AreaChips zones={home?.zones ?? []} onPick={(name) => setText((t) => insertAreaName(t, name))} />
 
         {/* Example prompt chips */}
         <div>
           <p className="text-xs font-medium text-[#525D70]">Try an example:</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {EXAMPLE_PROMPTS.map((example) => (
+            {[...exampleRules(home?.zones ?? [], peopleNames), ...EXAMPLE_PROMPTS].slice(0, 6).map((example) => (
               <button
                 key={example}
                 type="button"
@@ -418,12 +421,17 @@ export function RuleEditorPage() {
                       <p className="mt-0.5 font-semibold text-[#171C26]">
                         {EVENT_TYPE_LABELS[clause.event_type] ?? clause.event_type}
                       </p>
+                      {clauseQualifiers(clause, { includeDuration: false }).length > 0 && (
+                        <p className="mt-0.5 text-xs font-medium text-[#0D5F59]">
+                          {clauseQualifiers(clause, { includeDuration: false }).join(' · ')}
+                        </p>
+                      )}
                     </div>
 
                     <div>
                       <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#525D70]">
                         <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>Zone</span>
+                        <span>Area</span>
                       </p>
                       <p className="mt-0.5 font-semibold capitalize text-[#171C26]">
                         {clause.zone_name ?? 'Any area'}
@@ -440,7 +448,7 @@ export function RuleEditorPage() {
                       </p>
                     </div>
 
-                    {clause.duration_min !== null && (
+                    {clause.duration_min !== null && clause.event_type !== 'left_through' && (
                       <div>
                         <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-[#525D70]">
                           <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />

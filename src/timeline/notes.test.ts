@@ -171,3 +171,32 @@ it('writes observed events immediately and keeps two people separate through dep
  await writer.tick(170,1170);
  expect(notes.some(n=>n.activity==='No one in view')).toBe(false);stop();
 });
+
+  it('writes activity notes with honest wording and posture-only stance notes', async () => {
+    const repos = createMemoryRepos();
+    const writer = new NoteWriter({ repos, homeId: 'h1' });
+    await writer.onEvent(
+      { type: 'activity_change', trackId: 'P1', t: 1000, zone: 'kitchen',
+        activity: { kind: 'eating_or_drinking', confidence: 'likely', since: 0, evidence: ['cup in hand'] } },
+      { epochMs: 1_764_400_000_000, posture: 'sitting', zone: 'kitchen' },
+    );
+    await writer.onEvent(
+      { type: 'activity_change', trackId: 'P1', t: 9000, zone: 'kitchen',
+        activity: { kind: 'phone_call', confidence: 'possible', since: 0, evidence: ['hand held at the ear'] } },
+      { epochMs: 1_764_400_010_000, posture: 'sitting', zone: 'kitchen' },
+    );
+    // An activity ending writes nothing.
+    expect(await writer.onEvent({ type: 'activity_change', trackId: 'P1', t: 20_000, activity: null },
+      { epochMs: 1_764_400_020_000, posture: 'sitting' })).toBeNull();
+
+    let notes: WithId<NoteDoc>[] = [];
+    repos.notes.watchRange('h1', 0, Number.MAX_SAFE_INTEGER, list => { notes = list; })();
+    const texts = notes.map(n => `${n.activity} | ${n.summary}`).sort();
+    expect(texts).toEqual([
+      'eating or drinking | Eating or drinking in the kitchen.',
+      'possibly on a phone call | Possibly on what looks like a phone call in the kitchen.',
+    ]);
+    expect(notes.every(n => n.posture === 'sitting' && n.source === 'pose_only')).toBe(true);
+
+    expect(poseOnlyNoteDraft('sitting', 'sofa', undefined, { stance: 'reclining' }).summary).toBe('Reclining on the sofa.');
+  });

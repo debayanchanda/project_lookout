@@ -39,6 +39,7 @@ import type {
   HubStatusDoc,
   MemberDoc,
   NoteDoc,
+  NoteDetails,
   Role,
   RollupDoc,
   RouteStep,
@@ -88,8 +89,50 @@ export type AlertHubPatch = Partial<
 >;
 
 export type NoteExtendPatch = Partial<
-  Pick<NoteDoc, 'summary' | 'concern' | 'posture' | 'source' | 'latencyMs'>
+  Pick<NoteDoc, 'summary' | 'concern' | 'posture' | 'source' | 'latencyMs' | 'details' | 'personId' | 'personName'>
 >;
+
+const NOTE_TRIGGERS = new Set(['arrived', 'zone_entry', 'zone_exit', 'posture_change', 'activity', 'heartbeat', 'safety_event', 'absence', 'empty', 'rule_count']);
+
+/** Clamps note details to the bounds the Firestore rules accept; drops anything else. */
+export function sanitizeNoteDetails(d: NoteDetails | undefined): NoteDetails | undefined {
+  if (!d) return undefined;
+  const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+  const list = (v: unknown, n: number, max: number) => Array.isArray(v)
+    ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, n).map(x => x.trim().slice(0, max))
+    : undefined;
+  const postureSec: Record<string, number> = {};
+  for (const [k, v] of Object.entries(d.postureSec ?? {}).slice(0, 9)) {
+    if (/^[a-z_]{1,20}$/.test(k) && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      postureSec[k] = Math.min(86_400, Math.round(v));
+    }
+  }
+  const out: NoteDetails = stripUndefined({
+    trigger: d.trigger && NOTE_TRIGGERS.has(d.trigger) ? d.trigger : undefined,
+    stance: str(d.stance, 20),
+    activityKind: str(d.activityKind, 40),
+    confidence: d.confidence === 'likely' || d.confidence === 'possible' ? d.confidence : undefined,
+    evidence: list(d.evidence, 4, 80),
+    objects: list(d.objects, 6, 24),
+    motion: d.motion === 'still' || d.motion === 'light' || d.motion === 'active' ? d.motion : undefined,
+    peopleInView: typeof d.peopleInView === 'number' && Number.isFinite(d.peopleInView)
+      ? Math.max(0, Math.min(10, Math.round(d.peopleInView))) : undefined,
+    postureSec: Object.keys(postureSec).length ? postureSec : undefined,
+    updates: typeof d.updates === 'number' && Number.isFinite(d.updates)
+      ? Math.max(0, Math.min(100_000, Math.round(d.updates))) : undefined,
+  }) as NoteDetails;
+  if (out.evidence?.length === 0) delete out.evidence;
+  if (out.objects?.length === 0) delete out.objects;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Set once deployed security rules reject note details (see notes.create). */
+let noteDetailsRejected = false;
+
+function isPermissionDenied(err: unknown): boolean {
+  const code = (err as { code?: string } | null)?.code ?? '';
+  return code === 'permission-denied' || /permission/i.test(String((err as Error)?.message ?? ''));
+}
 
 export interface AcknowledgeResult {
   alreadyAcked: boolean;
@@ -337,8 +380,20 @@ function buildNoteCreatePayload(note: Omit<NoteDoc, 'serverAt'>): Record<string,
         : undefined,
     simulated: note.simulated,
     trackId: note.trackId,
+    details: sanitizeNoteDetails(note.details),
+    personId: note.personId ? note.personId.slice(0, 128) : undefined,
+    personName: note.personName ? note.personName.trim().slice(0, 60) : undefined,
   });
 }
+
+/** Fields older deployed security rules do not know; dropped if those rules refuse them. */
+const NEWER_NOTE_FIELDS = ['details', 'personId', 'personName'] as const;
+function withoutNewerFields<T extends Record<string, unknown>>(data: T): T {
+  const copy = { ...data };
+  for (const k of NEWER_NOTE_FIELDS) delete copy[k];
+  return copy;
+}
+const hasNewerFields = (data: Record<string, unknown>) => NEWER_NOTE_FIELDS.some(k => data[k] !== undefined);
 
 function buildAnswerPayload(ans: AnswerDoc): AnswerDoc {
   return {
@@ -649,12 +704,20 @@ export function createFirestoreRepos(
     notes: {
       async create(homeId, note) {
         const firestore = requireDb(db);
-        const payload = {
-          ...buildNoteCreatePayload(note),
-          serverAt: serverTimestamp(),
-        };
-        const refDoc = await addDoc(collection(firestore, 'homes', homeId, 'notes'), payload);
-        return refDoc.id;
+        const base = buildNoteCreatePayload(note);
+        const write = (data: Record<string, unknown>) =>
+          addDoc(collection(firestore, 'homes', homeId, 'notes'), { ...data, serverAt: serverTimestamp() });
+        if (hasNewerFields(base) && !noteDetailsRejected) {
+          try {
+            return (await write(base)).id;
+          } catch (err) {
+            // Security rules deployed before these fields existed reject them.
+            // Keep the timeline working: drop them for the rest of this session.
+            if (!isPermissionDenied(err)) throw err;
+            noteDetailsRejected = true;
+          }
+        }
+        return (await write(withoutNewerFields(base))).id;
       },
       async extend(homeId, noteId, untilAt, patch = {}) {
         const payload = stripUndefined({
@@ -667,8 +730,19 @@ export function createFirestoreRepos(
             patch.latencyMs !== undefined
               ? Math.max(0, Math.min(3_600_000, Math.round(patch.latencyMs)))
               : undefined,
+          details: noteDetailsRejected ? undefined : sanitizeNoteDetails(patch.details),
+          personId: noteDetailsRejected || !patch.personId ? undefined : patch.personId.slice(0, 128),
+          personName: noteDetailsRejected || !patch.personName ? undefined : patch.personName.trim().slice(0, 60),
         });
-        await updateDoc(doc(requireDb(db), 'homes', homeId, 'notes', noteId), payload);
+        const ref = doc(requireDb(db), 'homes', homeId, 'notes', noteId);
+        try {
+          await updateDoc(ref, payload);
+        } catch (err) {
+          if (!hasNewerFields(payload) || !isPermissionDenied(err)) throw err;
+          noteDetailsRejected = true;
+          await updateDoc(ref, withoutNewerFields(payload));
+          return;
+        }
       },
       watchRange(homeId, fromMs, toMs, cb) {
         if (!db) {
@@ -1285,6 +1359,10 @@ export function createMemoryRepos(): MemoryLookoutRepos {
         if (patch.posture !== undefined) existing.posture = patch.posture;
         if (patch.source !== undefined) existing.source = patch.source;
         if (patch.latencyMs !== undefined) existing.latencyMs = patch.latencyMs;
+        const details = sanitizeNoteDetails(patch.details);
+        if (details) existing.details = details;
+        if (patch.personId) existing.personId = patch.personId;
+        if (patch.personName) existing.personName = patch.personName;
         emit(`notes:${homeId}`);
       },
       watchRange(homeId, fromMs, toMs, cb) {

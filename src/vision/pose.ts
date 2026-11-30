@@ -247,6 +247,8 @@ export async function createPoseRunner(
   let previousVideoTime = -1;
   let lastPersonAt = -Infinity;
   let lastRecoveryAt = -Infinity;
+  /** Last time the rotated detector found someone the upright detector missed. */
+  let lastRecoverySuccessAt = -Infinity;
   let recovery: PoseLandmarker | null = null;
   let recoveryLoading = false;
   let recoveryFailed = false;
@@ -310,7 +312,10 @@ export async function createPoseRunner(
           // A sideways person can be missed by the upright detector. Re-detect
           // independently with rotated pixels; never draw the old skeleton as live.
           prepareRecovery();
-          if (recovery && now - lastRecoveryAt >= 500) {
+          // While recovery keeps finding the person (e.g. lying on the floor after a fall),
+          // run it every frame; otherwise probe twice a second.
+          const recoveryLive = now - lastRecoverySuccessAt < 2000;
+          if (recovery && (recoveryLive || now - lastRecoveryAt >= 500)) {
             lastRecoveryAt = now;
             const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
             const w = Math.round(video.videoWidth * scale), h = Math.round(video.videoHeight * scale);
@@ -323,8 +328,13 @@ export async function createPoseRunner(
               poses = mapLandmarks(recovery.detect(recoveryCanvas).landmarks).map(pose => pose.map(lm => ({
                 ...lm, x: clockwise ? lm.y : 1 - lm.y, y: clockwise ? 1 - lm.x : lm.x,
               })));
-              recoveryRotation *= -1;
-              if (poses.length) lastPersonAt = now;
+              if (poses.length) {
+                lastPersonAt = now;
+                lastRecoverySuccessAt = now;
+              } else {
+                // Keep a rotation that works; try the other one only after a miss.
+                recoveryRotation *= -1;
+              }
             }
           }
         }

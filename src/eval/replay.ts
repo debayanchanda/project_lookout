@@ -14,15 +14,18 @@ import { createMemoryRepos } from '@/data/repos';
 import { createPrivacyController } from '@/hub/commandHandler';
 import { createPipeline } from '@/hub/pipeline';
 import { NoteWriter } from '@/timeline/notes';
-import type { AppConfig, BoundingBox, Clock, DetectorEvent, Policy } from '@/types/app';
+import type { AppConfig, BoundingBox, Clock, DetectorEvent, Policy, Stance } from '@/types/app';
 import { clearFeatureCache } from '@/vision/features';
 import type { FrameFocus } from '@/vision/crop';
 import type { EvalScenario } from './types';
+import type { ActivityKind, ObjectFrame } from '@/activity/types';
 
 export interface TrackSample {
   t: number;
   trackId: string;
   posture: Posture;
+  stance?: Stance;
+  activity?: ActivityKind;
   hipX: number;
   bbox?: BoundingBox;
 }
@@ -69,6 +72,15 @@ function abstainingRouter(record: (r: AiImageRequest) => void, now: () => number
       return { route: 'pose_only', steps: [], latencyMs: 0 };
     },
   };
+}
+
+function latestObjects(frames: ObjectFrame[], now: number): ObjectFrame | null {
+  let found: ObjectFrame | null = null;
+  for (const f of frames) {
+    if (f.t > now) break;
+    found = f;
+  }
+  return found;
 }
 
 export async function replayScenario(
@@ -128,13 +140,15 @@ export async function replayScenario(
       return { base64: 'ZXZhbA==', bytes: 4, ...(request?.focus ? { focus: request.focus } : {}) };
     },
     cropFrame: async (_base64, focus) => ({ base64: 'Y3JvcA==', bytes: 4, focus }),
+    ...(scenario.objects ? { getObjects: () => latestObjects(scenario.objects!, nowMs) } : {}),
+    ...(scenario.activityOptions ? { activityOptions: scenario.activityOptions } : {}),
     onEvent: (ev) => events.push(ev),
     onSnapshot: (snap) => {
       for (const tr of snap.tracks) {
         if (tr.lostForMs > 0) continue;
         const f = snap.featuresByTrack[tr.id];
         if (!f) continue;
-        samples.push({ t: snap.lastFrameAt, trackId: tr.id, posture: f.posture, hipX: f.hipX, bbox: tr.bbox });
+        samples.push({ t: snap.lastFrameAt, trackId: tr.id, posture: f.posture, stance: f.stance, activity: snap.activitiesByTrack[tr.id]?.kind, hipX: f.hipX, bbox: tr.bbox });
       }
     },
   });

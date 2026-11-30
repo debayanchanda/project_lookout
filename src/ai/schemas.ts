@@ -112,7 +112,27 @@ export const RULE_EVENT_TYPES = [
   'help_gesture',
   'absence',
   'still_too_long',
+  'zone_dwell',
+  'left_through',
+  'arrived_through',
+  'activity',
+  'posture',
+  'zone_empty',
+  'visual_check',
 ] as const satisfies readonly RuleEventType[];
+
+export const RULE_COUNT_OPS = ['track', 'more_than', 'at_least', 'fewer_than'] as const;
+
+/** Activities a rule may name (see src/activity/types.ts). */
+export const RULE_ACTIVITY_KINDS = [
+  'eating_or_drinking', 'phone_call', 'using_phone', 'reading', 'using_computer',
+  'watching_tv', 'resting_possibly_asleep',
+] as const;
+
+/** Postures and stances a rule may name. */
+export const RULE_POSTURES = [
+  'standing', 'sitting', 'lying', 'bending', 'walking', 'reclining', 'kneeling', 'squatting',
+] as const;
 
 export const DAYS_OF_WEEK = [
   'mon',
@@ -264,6 +284,11 @@ const ruleClauseZod: ZodType<RuleClause> = z
     schedule: ruleScheduleZod,
     duration_min: z.number().nullable(),
     visual_question: z.string().nullable(),
+    // Optional so drafts from older prompts/models still parse.
+    activity_kind: z.string().nullable().optional(),
+    posture: z.string().nullable().optional(),
+    count: z.object({ op: z.enum(RULE_COUNT_OPS), n: z.number().nullable() }).strict().nullable().optional(),
+    person: z.string().nullable().optional(),
   })
   .strict();
 
@@ -297,7 +322,18 @@ const ruleCompileFirebase = Schema.object({
           }),
           duration_min: Schema.number({ nullable: true }),
           visual_question: Schema.string({ nullable: true }),
+          activity_kind: Schema.string({ nullable: true }),
+          posture: Schema.string({ nullable: true }),
+          count: Schema.object({
+            nullable: true,
+            properties: {
+              op: Schema.enumString({ enum: [...RULE_COUNT_OPS] }),
+              n: Schema.number({ nullable: true }),
+            },
+          }),
+          person: Schema.string({ nullable: true }),
         },
+        optionalProperties: ['activity_kind', 'posture', 'count', 'person'],
       }),
     }),
     ambiguities: Schema.array({
@@ -340,6 +376,18 @@ const ruleCompileJsonSchema: Record<string, unknown> = {
           },
           duration_min: { type: ['number', 'null'] },
           visual_question: { type: ['string', 'null'] },
+          activity_kind: { type: ['string', 'null'] },
+          posture: { type: ['string', 'null'] },
+          count: {
+            type: ['object', 'null'],
+            properties: {
+              op: { type: 'string', enum: [...RULE_COUNT_OPS] },
+              n: { type: ['number', 'null'] },
+            },
+            required: ['op', 'n'],
+            additionalProperties: false,
+          },
+          person: { type: ['string', 'null'] },
         },
         required: [
           'event_type',
@@ -347,6 +395,10 @@ const ruleCompileJsonSchema: Record<string, unknown> = {
           'schedule',
           'duration_min',
           'visual_question',
+          'activity_kind',
+          'posture',
+          'count',
+          'person',
         ],
         additionalProperties: false,
       },

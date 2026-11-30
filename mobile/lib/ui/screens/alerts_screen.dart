@@ -1022,7 +1022,9 @@ class _NoteFeedRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    note.activity,
+                    note.personName == null
+                        ? note.activity
+                        : '${note.personName} · ${note.activity}',
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -1038,6 +1040,17 @@ class _NoteFeedRow extends StatelessWidget {
                         fontSize: 13.5,
                         color: LookoutTheme.muted,
                         height: 1.35,
+                      ),
+                    ),
+                  ],
+                  if ((note.details?.toContextText() ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      note.details!.toContextText(),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: LookoutTheme.muted,
+                        fontStyle: FontStyle.italic,
                       ),
                     ),
                   ],
