@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../theme.dart';
+import '../widgets/lookout_mark.dart';
 import '../widgets/shared_widgets.dart';
 
 class SignInScreen extends StatefulWidget {
@@ -47,30 +48,18 @@ class _SignInScreenState extends State<SignInScreen> {
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            Align(
+            const Align(
               alignment: Alignment.centerLeft,
-              child: Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: LookoutTheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(
-                  Icons.shield_outlined,
-                  size: 30,
-                  color: LookoutTheme.primary,
-                ),
-              ),
+              child: LookoutMark(size: 56),
             ),
             const SizedBox(height: 20),
-            const Text(
-              'Lookout',
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.8,
-                color: LookoutTheme.ink,
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Image.asset(
+                'assets/brand/lookout-wordmark.png',
+                width: 130,
+                height: 27,
+                semanticLabel: 'Lookout',
               ),
             ),
             const SizedBox(height: 8),

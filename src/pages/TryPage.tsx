@@ -17,7 +17,6 @@ import {
   MessageSquare,
   Play,
   RotateCcw,
-  ShieldCheck,
   Sparkles,
   Terminal,
   Upload,
@@ -61,6 +60,7 @@ import {
 } from '@/hub/pipeline';
 import { AreaPanel } from '@/ui/AreaPanel';
 import { ActivityFeed } from '@/ui/ActivityFeed';
+import { LookoutMark } from '@/ui/LookoutBrand';
 import { compileRule } from '@/rules/compile';
 import { testRuleAgainstEvents } from '@/rules/engine';
 import { askQuestion, summarizeDay } from '@/timeline/ask';
@@ -894,9 +894,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               to="/"
               className="inline-flex min-h-[44px] items-center gap-2 font-bold tracking-tight text-[#171C26]"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F766E] text-white">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <LookoutMark tiled />
               <span>Lookout Sandbox</span>
             </Link>
 

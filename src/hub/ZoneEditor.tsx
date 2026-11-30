@@ -16,6 +16,7 @@ import { LOCAL_DEMO_UID } from '@/data/auth';
 import { firebaseConfigured } from '@/data/firebase';
 import { firestoreRepos } from '@/data/repos';
 import { Toast, ZoneOverlay } from '@/ui';
+import { LookoutMark } from '@/ui/LookoutBrand';
 
 export const HUB_SNAPSHOT_SESSION_KEY = 'lookout_hub_snapshot';
 
@@ -258,7 +259,8 @@ export function ZoneEditor({
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+              {!embedded && <LookoutMark size={26} />}
               Room zone editor
             </h1>
             <p className="mt-1 text-sm text-[#525D70]">

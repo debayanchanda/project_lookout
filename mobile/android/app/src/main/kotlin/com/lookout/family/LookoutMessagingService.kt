@@ -78,7 +78,7 @@ class LookoutMessagingService : FirebaseMessagingService() {
                 val title = data["title"] ?: "Alert updated"
                 val body = data["body"] ?: "Handled by a family member"
                 val silentNotif = NotificationCompat.Builder(this, CHANNEL_INFO)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setSmallIcon(R.drawable.ic_lookout_notification)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setSilent(true)
@@ -101,7 +101,7 @@ class LookoutMessagingService : FirebaseMessagingService() {
         val hasImage = data["hasImage"] == "true"
 
         val builder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_lookout_notification)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)

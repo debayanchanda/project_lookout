@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../services/pairing_service.dart';
 import '../theme.dart';
+import '../widgets/lookout_mark.dart';
 import '../widgets/shared_widgets.dart';
 
 class JoinHomeScreen extends StatefulWidget {
@@ -65,7 +66,13 @@ class _JoinHomeScreenState extends State<JoinHomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Join a Home'),
+        title: const Row(
+          children: [
+            LookoutMark(size: 24),
+            SizedBox(width: 8),
+            Flexible(child: Text('Join a Home', overflow: TextOverflow.ellipsis)),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: _busy

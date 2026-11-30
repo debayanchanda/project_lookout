@@ -23,6 +23,7 @@ import '../screens/assistant_screen.dart';
 import '../screens/rules_screen.dart';
 import '../screens/settings_screen.dart';
 import '../theme.dart';
+import '../widgets/lookout_mark.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/status_privacy_sheet.dart';
 
@@ -258,9 +259,12 @@ class _HomeShellState extends State<HomeShell> {
       extendBody: true,
       appBar: AppBar(
         titleSpacing: 18,
-        title: Text(
-          home.name,
-          overflow: TextOverflow.ellipsis,
+        title: Row(
+          children: [
+            const LookoutMark(),
+            const SizedBox(width: 8),
+            Flexible(child: Text(home.name, overflow: TextOverflow.ellipsis)),
+          ],
         ),
         actions: [
           StatusPill(

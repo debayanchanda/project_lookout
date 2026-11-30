@@ -1,4 +1,5 @@
 import { IncidentNotice } from '@/ui/IncidentNotice';
+import { LookoutMark } from '@/ui/LookoutBrand';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -21,7 +22,6 @@ import {
   Play,
   RefreshCw,
   Settings,
-  ShieldCheck,
   Sun,
 } from 'lucide-react';
 import type {
@@ -1205,9 +1205,7 @@ export function HubPage() {
               to="/"
               className="inline-flex min-h-[44px] items-center gap-2 font-bold tracking-tight text-[#171C26]"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F766E] text-white">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <LookoutMark tiled />
               <span>Lookout Home Hub</span>
             </Link>
             <Link
@@ -1244,9 +1242,7 @@ export function HubPage() {
               to="/"
               className="inline-flex min-h-[44px] items-center gap-2 font-bold tracking-tight text-[#171C26]"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F766E] text-white">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <LookoutMark tiled />
               <span>Lookout Home Hub</span>
             </Link>
 
@@ -1615,7 +1611,7 @@ export function HubPage() {
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#121A28] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-2 font-bold tracking-tight text-white">
-            <ShieldCheck className="h-5 w-5 text-teal-400" aria-hidden="true" />
+            <LookoutMark tiled size={28} className="rounded-md ring-1 ring-white/20" />
             <span>{pairedHome.homeName}</span>
           </span>
 

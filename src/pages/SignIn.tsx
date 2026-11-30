@@ -9,7 +9,6 @@ import {
   LogIn,
   Monitor,
   Play,
-  ShieldCheck,
 } from 'lucide-react';
 import {
   completeGoogleRedirectSignIn,
@@ -18,6 +17,7 @@ import {
 } from '@/data/auth';
 import { firestoreRepos } from '@/data/repos';
 import { Disclaimer } from '@/ui';
+import { LookoutMark } from '@/ui/LookoutBrand';
 
 function formatAuthError(err: unknown): string {
   const code =
@@ -142,9 +142,7 @@ export function SignIn() {
         <div className="rounded-3xl border border-[#E5E1D8] bg-white p-6 shadow-xs sm:p-8">
           {/* Brand header */}
           <div className="flex flex-col items-center text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#99D5C9] bg-[#E6F4F1] text-[#0F766E]">
-              <ShieldCheck className="h-7 w-7" aria-hidden="true" />
-            </div>
+            <LookoutMark tiled size={56} />
             <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#171C26]">
               Sign in to Lookout
             </h1>

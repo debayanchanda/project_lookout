@@ -17,6 +17,7 @@ import {
 import { firestoreRepos } from '@/data/repos';
 import { ensureDemoHome } from '@/demo/seed';
 import { Disclaimer, PairingCodeDisplay } from '@/ui';
+import { LookoutMark } from '@/ui/LookoutBrand';
 
 const COMMON_TIMEZONES: readonly string[] = [
   'Asia/Kolkata',
@@ -204,7 +205,7 @@ export function SetupWizard() {
           </Link>
 
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F766E]">
-            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <LookoutMark size={20} />
             <span>Lookout Setup</span>
           </span>
         </div>
