@@ -367,6 +367,7 @@ Future<void> showAckSheet({
   String selectedOutcome = alert.ackOutcome ?? 'real';
   final noteCtrl = TextEditingController(text: alert.ackNote ?? '');
   bool busy = false;
+  String? errorMessage;
   final isOwnEdit = alert.ackBy == uid;
   final alreadyHandledByOther = alert.isAcknowledged && !isOwnEdit;
 
@@ -428,13 +429,38 @@ Future<void> showAckSheet({
                   ),
                 ],
                 const SizedBox(height: 14),
+                if (errorMessage != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: LookoutTheme.urgentBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: LookoutTheme.urgent.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Text(
+                      errorMessage!,
+                      style: const TextStyle(
+                        color: LookoutTheme.urgent,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
                     onPressed: busy
                         ? null
                         : () async {
-                            setModalState(() => busy = true);
+                            setModalState(() {
+                              busy = true;
+                              errorMessage = null;
+                            });
                             try {
                               final res = demoController != null
                                   ? demoController.acknowledge(
@@ -448,18 +474,20 @@ Future<void> showAckSheet({
                                           ? null
                                           : noteCtrl.text,
                                     )
-                                  : await repo.acknowledgeAlert(
-                                      homeId: home.id,
-                                      alertId: alert.id,
-                                      uid: uid,
-                                      displayName: displayName,
-                                      outcome: alreadyHandledByOther
-                                          ? null
-                                          : selectedOutcome,
-                                      note: alreadyHandledByOther
-                                          ? null
-                                          : noteCtrl.text,
-                                    );
+                                  : await repo
+                                      .acknowledgeAlert(
+                                        homeId: home.id,
+                                        alertId: alert.id,
+                                        uid: uid,
+                                        displayName: displayName,
+                                        outcome: alreadyHandledByOther
+                                            ? null
+                                            : selectedOutcome,
+                                        note: alreadyHandledByOther
+                                            ? null
+                                            : noteCtrl.text,
+                                      )
+                                      .timeout(const Duration(seconds: 12));
                               if (!ctx.mounted) return;
                               Navigator.of(ctx).pop();
                               final msg = res.wasFirstAck
@@ -467,15 +495,21 @@ Future<void> showAckSheet({
                                   : (res.updatedOwnOutcome
                                       ? 'Outcome updated.'
                                       : 'Already handled by ${res.alreadyHandledBy ?? "family"}. Marked seen.');
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(msg)),
-                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(msg)),
+                                );
+                              }
                             } catch (e) {
-                              setModalState(() => busy = false);
                               if (!ctx.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Failed: $e')),
-                              );
+                              final raw = e.toString();
+                              final friendly = raw.contains('permission-denied')
+                                  ? 'Permission denied — make sure this account has Owner or Caregiver role (not Hub-only) in this home.'
+                                  : 'Could not save: $raw';
+                              setModalState(() {
+                                busy = false;
+                                errorMessage = friendly;
+                              });
                             }
                           },
                     child: Text(busy
