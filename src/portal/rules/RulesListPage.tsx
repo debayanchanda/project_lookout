@@ -188,21 +188,21 @@ export function RulesListPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7 sm:space-y-8">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#171C26]">
+          <h1 className="page-title text-[#171C26]">
             Safety rules
           </h1>
-          <p className="mt-0.5 text-sm text-[#525D70]">
-            Always-on safety protection plus custom rules written in plain English.
+          <p className="page-intro text-[#525D70]">
+            Review built-in alerts and create rules in plain English.
           </p>
         </div>
 
         <Link
           to={`/home/${routeHomeId}/rules/new`}
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 shrink-0 rounded-full bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
         >
           <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Add rule</span>
@@ -221,7 +221,7 @@ export function RulesListPage() {
       <section aria-label="Built-in safety rules" className="space-y-3">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
-          <h2 className="text-lg font-semibold tracking-tight text-[#171C26]">
+          <h2 className="section-title text-[#171C26]">
             Built-in safety rules
           </h2>
         </div>
@@ -319,7 +319,7 @@ export function RulesListPage() {
 
       {/* Custom Rules */}
       <section aria-label="Custom rules" className="space-y-3">
-        <h2 className="text-lg font-semibold tracking-tight text-[#171C26]">
+        <h2 className="section-title text-[#171C26]">
           Custom rules
         </h2>
 

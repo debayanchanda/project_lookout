@@ -359,7 +359,7 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
   const isSignedInGoogle = Boolean(authUser && !authUser.isAnonymous);
 
   return (
-    <div className={embedded ? '' : 'min-h-screen bg-[#F8F7F4] text-[#171C26]'}>
+    <div className={embedded ? '' : 'min-h-dvh bg-[#F8F7F4] text-[#171C26]'}>
       {!embedded && (
         <header className="border-b border-[#E5E1D8] bg-white">
           <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3 sm:px-6">
@@ -380,18 +380,17 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
         </header>
       )}
 
-      <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
-        <div className="rounded-3xl border border-[#E5E1D8] bg-white p-6 shadow-xs sm:p-8">
+      <main className="mx-auto max-w-2xl px-4 py-6 sm:px-6 sm:py-10">
+        <div className="rounded-2xl border border-[#E5E1D8] bg-white p-5 sm:p-8">
           <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#99D5C9] bg-[#E6F4F1] text-[#0F766E]">
             <Monitor className="h-6 w-6" aria-hidden="true" />
           </div>
 
-          <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#171C26] sm:text-3xl">
-            Set up this computer as the Home Hub
+          <h1 className="mt-4 page-title text-[#171C26]">
+            Pair your Home Hub
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[#525D70]">
-            The Home Hub connects to the room camera, runs local pose tracking and on-device AI,
-            and sends only calm text notes and safety alerts.
+            Connect this computer to your home so it can monitor the room and send alerts.
           </p>
 
           {/* Option Switcher */}
@@ -438,12 +437,11 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
                   6-digit code from the Caregiver Portal
                 </p>
                 <p className="mt-0.5 text-xs text-[#525D70]">
-                  In the portal, open Settings → Devices → Add device to generate a single-use
-                  code.
+                  In the portal, go to Settings → Devices → Add device.
                 </p>
 
                 <div
-                  className="mt-3 flex items-center justify-between gap-2 sm:justify-start sm:gap-3"
+                  className="mt-3 grid max-w-sm grid-cols-6 gap-1.5 sm:gap-3"
                   role="group"
                   aria-label="6-digit pairing code"
                 >
@@ -462,7 +460,7 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
                       onChange={(e) => handleDigitChange(idx, e.target.value)}
                       onKeyDown={(e) => handleDigitKeyDown(idx, e)}
                       onPaste={handleDigitPaste}
-                      className="h-14 w-12 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] text-center font-mono text-2xl font-bold text-[#171C26] focus:border-[#0F766E] focus:bg-white sm:h-16 sm:w-14"
+                      className="h-12 w-full min-w-0 rounded-lg border border-[#E5E1D8] bg-[#F8F7F4] text-center font-mono text-2xl font-bold text-[#171C26] focus:border-[#0F766E] focus:bg-white sm:h-14"
                     />
                   ))}
                 </div>
@@ -634,7 +632,7 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
                     <button
                       type="submit"
                       disabled={creatingHome || !newHomeName.trim()}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0D5F59] disabled:opacity-50"
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0D5F59] disabled:opacity-50"
                     >
                       {creatingHome ? 'Creating…' : 'Create home & continue'}
                     </button>
@@ -678,7 +676,7 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
                 ) : (
                   <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
                 )}
-                <span>Run local Hub with Demo Home</span>
+                <span>Run Hub with Demo Home</span>
               </button>
             </div>
           </div>

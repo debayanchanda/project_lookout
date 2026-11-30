@@ -5,6 +5,7 @@ import '../../rules/local_rules_store.dart';
 import '../../rules/rule_compiler.dart';
 import '../theme.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/shared_widgets.dart';
 import 'rule_composer_screen.dart';
 
@@ -90,38 +91,8 @@ class RulesScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.shield_outlined,
-                          size: 13,
-                          color: Colors.white,
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'Privacy-first · Zone & movement rules only',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   const Text(
-                    'What Lookout watches for',
+                    'Safety rules',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 21,
@@ -146,7 +117,7 @@ class RulesScreen extends StatelessWidget {
                       minimumSize: const Size(double.infinity, 46),
                     ),
                     icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                    label: const Text('Create a Plain-English Rule'),
+                    label: const Text('Create a rule'),
                   ),
                   if (onEditZonesTap != null) ...[
                     const SizedBox(height: 8),
@@ -172,7 +143,7 @@ class RulesScreen extends StatelessWidget {
 
             // Always-On Built-In Protections
             const Text(
-              'Always-On Safety Protections',
+              'Always on',
               style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w800,
@@ -187,22 +158,20 @@ class RulesScreen extends StatelessWidget {
                   _BuiltInRuleTile(
                     icon: Icons.personal_injury_outlined,
                     title: 'Possible fall',
-                    subtitle:
-                        'Always active · Instant movement detection + 2 min backstop',
+                    subtitle: 'Detects possible falls from movement.',
                   ),
                   Divider(height: 1, indent: 56),
                   _BuiltInRuleTile(
                     icon: Icons.front_hand_outlined,
                     title: 'Help gesture',
                     subtitle:
-                        'Always active · Both wrists raised above shoulders for 3 s',
+                        'Both wrists raised above shoulders for 3 seconds.',
                   ),
                   Divider(height: 1, indent: 56),
                   _BuiltInRuleTile(
                     icon: Icons.wifi_off_rounded,
                     title: 'Home Hub offline',
-                    subtitle:
-                        'Always active · Alerts after 2 min without heartbeat',
+                    subtitle: 'Alerts after 2 minutes without a connection.',
                   ),
                 ],
               ),
@@ -215,7 +184,7 @@ class RulesScreen extends StatelessWidget {
               children: [
                 const Expanded(
                   child: Text(
-                    'Your Custom Rules',
+                    'Custom rules',
                     style: TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.w800,
@@ -252,7 +221,7 @@ class RulesScreen extends StatelessWidget {
                     ),
                     SizedBox(height: 4),
                     Text(
-                      'Chat with Lookout in plain English to create doorway, room, or absence alerts.',
+                      'Create alerts for doorways, rooms, or absences.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13.5,
@@ -401,10 +370,12 @@ class RulesScreen extends StatelessWidget {
       return GlassScaffold(
         background: const LookoutGlassBackground(),
         statusBarStyle: GlassStatusBarStyle.auto,
-        appBar: GlassAppBar(
-          title: const Text('Watching'),
+        topEdgeFade: true,
+        topEdgeFadeExtent: 12,
+        appBar: LookoutGlassAppBar(
+          title: LookoutTitlePill(title: 'Watching'),
           leading: GlassIconButton(
-            size: 38,
+            size: LookoutTheme.touchTarget,
             semanticLabel: 'Back',
             onPressed: () => Navigator.of(context).maybePop(),
             icon: const Icon(Icons.arrow_back_ios_new_rounded),

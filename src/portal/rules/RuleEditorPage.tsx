@@ -294,7 +294,7 @@ export function RuleEditorPage() {
   const canActivate = !compiling && !saving && hasClauses && !hasAmbiguities;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7 sm:space-y-8">
       {/* Header */}
       <div>
         <Link
@@ -305,13 +305,9 @@ export function RuleEditorPage() {
           <span>Back to rules</span>
         </Link>
 
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#171C26]">
+        <h1 className="mt-2 page-title text-[#171C26]">
           {existingRule ? 'Edit rule' : 'Create a plain-English rule'}
         </h1>
-        <p className="mt-1 text-sm text-[#525D70]">
-          Describe when to alert you. Lookout turns it into clear room, schedule, and
-          movement checks so there are no surprises.
-        </p>
       </div>
 
       <Toast
@@ -323,13 +319,13 @@ export function RuleEditorPage() {
       />
 
       {/* Rule Textarea + Example Chips */}
-      <section className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs space-y-4">
+      <section className="rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-6 space-y-4">
         <div>
           <label
             htmlFor={textareaId}
             className="block text-sm font-semibold text-[#171C26]"
           >
-            Describe when to alert you…
+            Describe when to alert you
           </label>
           <textarea
             id={textareaId}
@@ -352,7 +348,7 @@ export function RuleEditorPage() {
                 key={example}
                 type="button"
                 onClick={() => setText(example)}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] px-3 py-2 text-left text-xs font-medium text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/60"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#E5E1D8] bg-[#F8F7F4] px-3 py-2 text-left text-xs font-medium text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/60"
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span>{example}</span>
@@ -366,7 +362,7 @@ export function RuleEditorPage() {
             type="button"
             disabled={compiling || text.trim().length === 0}
             onClick={() => void handleCompile()}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {compiling ? (
               <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
@@ -384,10 +380,10 @@ export function RuleEditorPage() {
       {compiled && (
         <section
           aria-label="Rule preview"
-          className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs space-y-4"
+          className="rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-6 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+            <h2 className="section-title text-[#171C26]">
               Rule preview
             </h2>
             {compileRoute && (
@@ -624,8 +620,8 @@ export function RuleEditorPage() {
       )}
 
       {/* Options */}
-      <section className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs space-y-4">
-        <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+      <section className="rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-6 space-y-4">
+        <h2 className="section-title text-[#171C26]">
           Alert options
         </h2>
 
@@ -699,7 +695,7 @@ export function RuleEditorPage() {
           type="button"
           disabled={!canActivate}
           onClick={() => void handleSave(true)}
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Activate</span>

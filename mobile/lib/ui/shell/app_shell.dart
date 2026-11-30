@@ -25,6 +25,7 @@ import '../screens/settings_screen.dart';
 import '../screens/zone_editor_screen.dart';
 import '../theme.dart';
 import '../widgets/home_title_switcher.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/status_privacy_sheet.dart';
@@ -313,14 +314,18 @@ class _HomeShellState extends State<HomeShell> {
     final showUrgentBar = openUrgent.isNotEmpty && _tabIndex != 0;
     // GlassScaffold floats the bars above full-bleed content, so each tab
     // receives the bar heights as MediaQuery padding and scrolls underneath.
-    final topInset = mq.padding.top + 44 + (showUrgentBar ? 52 : 0);
-    final bottomInset = mq.padding.bottom + 100;
+    final topInset =
+        mq.padding.top + LookoutGlassAppBar.height + (showUrgentBar ? 52 : 0);
+    final keyboardOpen = mq.viewInsets.bottom > 0;
+    final bottomInset = keyboardOpen ? 0.0 : mq.padding.bottom + 100;
+    final compactToolbar = mq.size.width < 430 || mq.textScaler.scale(14) > 17;
 
     return GlassScaffold(
       background: const LookoutGlassBackground(),
       statusBarStyle: GlassStatusBarStyle.auto,
-      appBar: GlassAppBar(
-        centerTitle: false,
+      topEdgeFade: true,
+      topEdgeFadeExtent: 12,
+      appBar: LookoutGlassAppBar(
         title: HomeTitleSwitcher(
           activeHomeId: home.id,
           activeHomeName: home.name,
@@ -334,6 +339,7 @@ class _HomeShellState extends State<HomeShell> {
           StatusPill(
             home: home,
             hubStatus: hubStatus,
+            compact: compactToolbar,
             onTap: () => showStatusPrivacySheet(
               context: context,
               home: home,
@@ -346,13 +352,13 @@ class _HomeShellState extends State<HomeShell> {
           ),
           if (!widget.isPreview)
             GlassIconButton(
-              size: 38,
+              size: LookoutTheme.touchTarget,
               semanticLabel: 'Live cameras',
               onPressed: _openCameras,
               icon: const Icon(Icons.videocam_outlined),
             ),
           GlassIconButton(
-            size: 38,
+            size: LookoutTheme.touchTarget,
             semanticLabel: 'Settings',
             onPressed: () => _openSettings(
               home: home,
@@ -366,7 +372,7 @@ class _HomeShellState extends State<HomeShell> {
       bodyOverlays: [
         if (showUrgentBar)
           Positioned(
-            top: mq.padding.top + 44 + 4,
+            top: mq.padding.top + LookoutGlassAppBar.height + 4,
             left: 0,
             right: 0,
             child: _UrgentBar(
@@ -390,41 +396,47 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ),
       ],
-      bottomBar: GlassTabBar.bottom(
-        selectedIndex: _tabIndex,
-        onTabSelected: (idx) => setState(() => _tabIndex = idx),
-        // Neutral selection: native iOS tints only the selected glyph, and
-        // never fills the lens with the brand colour.
-        selectedIconColor: LookoutTheme.ink,
-        selectedLabelColor: LookoutTheme.ink,
-        selectedLabelStyle: const TextStyle(decoration: TextDecoration.none),
-        unselectedIconColor: LookoutTheme.muted,
-        unselectedLabelColor: LookoutTheme.muted,
-        unselectedLabelStyle: const TextStyle(decoration: TextDecoration.none),
-        tabs: [
-          GlassTab(
-            icon: _TabIcon(
-              icon: Icons.today_outlined,
-              badge: openUrgent.length,
+      bottomBar: keyboardOpen
+          ? null
+          : GlassTabBar.bottom(
+              selectedIndex: _tabIndex,
+              onTabSelected: (idx) => setState(() => _tabIndex = idx),
+              // Neutral selection: native iOS tints only the selected glyph, and
+              // never fills the lens with the brand colour.
+              selectedIconColor: LookoutTheme.ink,
+              selectedLabelColor: LookoutTheme.ink,
+              selectedLabelStyle: const TextStyle(
+                decoration: TextDecoration.none,
+              ),
+              unselectedIconColor: LookoutTheme.muted,
+              unselectedLabelColor: LookoutTheme.muted,
+              unselectedLabelStyle: const TextStyle(
+                decoration: TextDecoration.none,
+              ),
+              tabs: [
+                GlassTab(
+                  icon: _TabIcon(
+                    icon: Icons.today_outlined,
+                    badge: openUrgent.length,
+                  ),
+                  activeIcon: _TabIcon(
+                    icon: Icons.today_rounded,
+                    badge: openUrgent.length,
+                  ),
+                  label: 'Today',
+                ),
+                const GlassTab(
+                  icon: Icon(Icons.chat_bubble_outline_rounded),
+                  activeIcon: Icon(Icons.chat_bubble_rounded),
+                  label: 'Assistant',
+                ),
+                const GlassTab(
+                  icon: Icon(Icons.fact_check_outlined),
+                  activeIcon: Icon(Icons.fact_check_rounded),
+                  label: 'Watching',
+                ),
+              ],
             ),
-            activeIcon: _TabIcon(
-              icon: Icons.today_rounded,
-              badge: openUrgent.length,
-            ),
-            label: 'Today',
-          ),
-          const GlassTab(
-            icon: Icon(Icons.auto_awesome_outlined),
-            activeIcon: Icon(Icons.auto_awesome_rounded),
-            label: 'Assistant',
-          ),
-          const GlassTab(
-            icon: Icon(Icons.shield_outlined),
-            activeIcon: Icon(Icons.shield_rounded),
-            label: 'Watching',
-          ),
-        ],
-      ),
       body: Material(
         type: MaterialType.transparency,
         child: MediaQuery(
@@ -626,6 +638,7 @@ class _TabIcon extends StatelessWidget {
                 color: Colors.white,
                 fontSize: 10,
                 fontWeight: FontWeight.w800,
+                decoration: TextDecoration.none,
               ),
             ),
           ),

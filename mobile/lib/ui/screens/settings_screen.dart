@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../ai/ai_telemetry.dart';
 import '../../ai/time_parse.dart';
 import '../../config/constants.dart';
@@ -13,10 +12,11 @@ import '../../services/push_service.dart';
 import '../theme.dart';
 import '../widgets/family_contacts_card.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/shared_widgets.dart';
 
 /// Pushed Settings screen opened from the AppBar gear button:
-/// Account / Connect Home, Family & Escalation Chain, "How Lookout Uses AI"
+/// Account / Connect Home, Family & Escalation Chain, "AI activity"
 /// live transparency telemetry, and Developer Smoke Test.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -58,7 +58,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   AiAvailability? _avail;
-  bool _refreshingPush = false;
 
   @override
   void initState() {
@@ -82,10 +81,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return GlassScaffold(
       background: const LookoutGlassBackground(),
       statusBarStyle: GlassStatusBarStyle.auto,
-      appBar: GlassAppBar(
-        title: const Text('Settings'),
+      topEdgeFade: true,
+      topEdgeFadeExtent: 12,
+      appBar: LookoutGlassAppBar(
+        title: LookoutTitlePill(title: widget.home.name, subtitle: 'Settings'),
         leading: GlassIconButton(
-          size: 38,
+          size: LookoutTheme.touchTarget,
           semanticLabel: 'Back',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const Icon(Icons.arrow_back_ios_new_rounded),
@@ -230,121 +231,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               demoController: widget.demoController,
             ),
 
-            if (widget.pushService != null && !isPreview) ...[
-              const SizedBox(height: 14),
-              SurfaceCard(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.notifications_active_outlined,
-                          size: 19,
-                          color: LookoutTheme.primary,
-                        ),
-                        SizedBox(width: 8),
-                        Text(
-                          'Push Notifications (This Phone)',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: LookoutTheme.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _SettingsInfoRow(
-                      label: 'Permission',
-                      value: widget.pushService!.permissionLabel,
-                    ),
-                    if (widget.pushService!.hasApnsToken != null)
-                      _SettingsInfoRow(
-                        label: 'Apple APNs',
-                        value: widget.pushService!.hasApnsToken!
-                            ? 'Connected'
-                            : 'Missing (check APNs key / Settings)',
-                      ),
-                    _SettingsInfoRow(
-                      label: 'FCM Token',
-                      value: widget.pushService!.activeToken != null
-                          ? '${widget.pushService!.activeToken!.substring(0, widget.pushService!.activeToken!.length > 18 ? 18 : widget.pushService!.activeToken!.length)}…'
-                          : 'Not registered yet',
-                    ),
-                    if (widget.pushService!.lastError != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        widget.pushService!.lastError!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: LookoutTheme.urgent,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: widget.pushService!.activeToken == null
-                                ? null
-                                : () async {
-                                    await Clipboard.setData(
-                                      ClipboardData(
-                                        text: widget.pushService!.activeToken!,
-                                      ),
-                                    );
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('FCM token copied.'),
-                                      ),
-                                    );
-                                  },
-                            icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: const Text('Copy Token'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _refreshingPush
-                                ? null
-                                : () async {
-                                    setState(() => _refreshingPush = true);
-                                    try {
-                                      await widget.pushService!
-                                          .refreshRegistration();
-                                    } finally {
-                                      if (mounted) {
-                                        setState(() => _refreshingPush = false);
-                                      }
-                                    }
-                                  },
-                            icon: _refreshingPush
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.refresh_rounded, size: 16),
-                            label: const Text('Refresh'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
             const SizedBox(height: 14),
 
-            // "How Lookout Uses AI" Live Transparency Card
+            // "AI activity" Live Transparency Card
             ListenableBuilder(
               listenable: widget.telemetry,
               builder: (context, _) {
@@ -375,7 +264,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'How Lookout Uses AI',
+                                  'AI activity',
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w800,
@@ -493,7 +382,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Developer & Diagnostics',
+                    'Diagnostics',
                     style: TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.w800,
@@ -508,7 +397,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         minimumSize: const Size(0, 44),
                       ),
                       icon: const Icon(Icons.science_outlined, size: 18),
-                      label: const Text('Open Hybrid AI Smoke Test'),
+                      label: const Text('Run AI diagnostics'),
                     ),
                   ),
                 ],

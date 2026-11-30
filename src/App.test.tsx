@@ -13,13 +13,13 @@ vi.mock('@/ai/availability', () => ({
 import { App } from './App';
 
 describe('App routing', () => {
-  it('renders landing with Watch the Demo and disclaimer', async () => {
+  it('renders landing with the guided demo button and disclaimer', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>
         <App />
       </MemoryRouter>,
     );
-    const buttons = await screen.findAllByRole('button', { name: /Watch the Demo/i });
+    const buttons = await screen.findAllByRole('button', { name: /Watch the guided demo/i });
     expect(buttons.length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Not a medical device/)).toBeInTheDocument();
   });
@@ -30,7 +30,7 @@ describe('App routing', () => {
         <App />
       </MemoryRouter>,
     );
-    const buttons = await screen.findAllByRole('button', { name: /Watch the Demo/i });
+    const buttons = await screen.findAllByRole('button', { name: /Watch the guided demo/i });
     expect(buttons.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -127,7 +127,7 @@ export function SignIn() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4] text-[#171C26] flex flex-col justify-between px-4 py-8 sm:px-6">
+    <div className="min-h-dvh bg-[#F8F7F4] text-[#171C26] flex flex-col px-4 py-5 sm:px-6 sm:py-8">
       <div className="mx-auto w-full max-w-md">
         <Link
           to="/"
@@ -138,16 +138,16 @@ export function SignIn() {
         </Link>
       </div>
 
-      <main className="mx-auto my-6 w-full max-w-md">
-        <div className="rounded-3xl border border-[#E5E1D8] bg-white p-6 shadow-xs sm:p-8">
+      <main className="mx-auto my-6 w-full max-w-md sm:my-10">
+        <div className="rounded-2xl border border-[#E5E1D8] bg-white p-5 sm:p-8">
           {/* Brand header */}
-          <div className="flex flex-col items-center text-center">
-            <LookoutMark tiled size={56} />
-            <h1 className="mt-4 text-2xl font-bold tracking-tight text-[#171C26]">
+          <div className="flex flex-col items-start">
+            <LookoutMark tiled size={44} />
+            <h1 className="mt-4 page-title text-[#171C26]">
               Sign in to Lookout
             </h1>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#525D70]">
-              Check on your home, respond to alerts, and adjust safety rules from anywhere.
+            <p className="page-intro text-[#525D70]">
+              Check on your home and respond to alerts.
             </p>
           </div>
 
@@ -171,7 +171,7 @@ export function SignIn() {
               type="button"
               disabled={busy}
               onClick={() => void handleGoogleSignIn()}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? (
                 <Loader2
@@ -187,16 +187,13 @@ export function SignIn() {
 
           {/* Secondary exploration options */}
           <div className="mt-7 border-t border-[#E5E1D8] pt-6">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#525D70]">
-              Want to explore first?
+            <h2 className="section-title text-[#525D70]">
+              Explore without an account
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#525D70]">
-              Try the full Caregiver Portal or guided fall demo with seeded sample data — no account needed.
-            </p>
-            <div className="mt-3.5 grid gap-2.5">
+            <div className="mt-2 divide-y divide-[#E5E1D8]">
               <Link
                 to="/home/demo"
-                className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] px-4 py-2.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/50"
+                className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 px-1 py-2.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/50"
               >
                 <span className="inline-flex items-center gap-2">
                   <LayoutDashboard
@@ -210,7 +207,7 @@ export function SignIn() {
 
               <Link
                 to="/demo"
-                className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-[#E5E1D8] bg-white px-4 py-2.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#F8F7F4]"
+                className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 px-1 py-2.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#F8F7F4]"
               >
                 <span className="inline-flex items-center gap-2">
                   <Play className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
@@ -222,7 +219,7 @@ export function SignIn() {
           </div>
 
           {/* Hub setup link */}
-          <div className="mt-6 rounded-2xl border border-[#E5E1D8] bg-[#F8F7F4]/80 p-4">
+          <div className="mt-5 border-t border-[#E5E1D8] pt-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <Monitor
@@ -234,7 +231,7 @@ export function SignIn() {
                     Setting up the home computer?
                   </p>
                   <p className="mt-0.5 text-xs text-[#525D70]">
-                    Pair this browser as the Home Hub using a 6-digit code.
+                    Pair with a 6-digit code.
                   </p>
                 </div>
               </div>

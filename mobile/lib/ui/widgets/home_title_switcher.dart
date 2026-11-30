@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
-import 'lookout_mark.dart';
+import 'lookout_header.dart';
+import 'liquid_glass.dart';
 
 /// Top-left AppBar title with Lookout mark and, when the user belongs to
 /// multiple homes, a dropdown menu to switch between hubs.
@@ -20,27 +21,44 @@ class HomeTitleSwitcher extends StatelessWidget {
   final Map<String, String> homeNames;
   final ValueChanged<String>? onSelectHome;
 
-  static String _shortId(String id) =>
-      id.length > 6 ? id.substring(0, 6) : id;
+  static String _shortId(String id) => id.length > 6 ? id.substring(0, 6) : id;
 
   @override
   Widget build(BuildContext context) {
     final canSwitch = availableHomeIds.length > 1 && onSelectHome != null;
-    if (!canSwitch) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const LookoutMark(),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(activeHomeName, overflow: TextOverflow.ellipsis),
-          ),
+    if (!canSwitch) return _title(canSwitch: false);
+
+    final media = MediaQuery.of(context);
+    final nativeGlass =
+        Theme.of(context).platform == TargetPlatform.iOS &&
+        !media.accessibleNavigation &&
+        !media.disableAnimations &&
+        !media.highContrast &&
+        media.textScaler.scale(14) <= 18;
+    if (nativeGlass) {
+      return GlassMenu(
+        semanticLabel: 'Switch home, $activeHomeName',
+        menuSemanticLabel: 'Homes',
+        trigger: _title(canSwitch: true),
+        autoAdjustToScreen: true,
+        menuWidth: 248,
+        menuBorderRadius: 24,
+        itemBorderRadius: 16,
+        menuPadding: const EdgeInsets.all(4),
+        opaqueColor: GlassAccessibilityData.of(context).reduceTransparency
+            ? LookoutTheme.cardBg
+            : null,
+        enableInteractionGlow: false,
+        items: [
+          for (var i = 0; i < availableHomeIds.length; i++)
+            _glassItem(availableHomeIds[i], i),
         ],
       );
     }
 
     return PopupMenuButton<String>(
       tooltip: 'Switch home',
+      initialValue: activeHomeId,
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
       color: LookoutTheme.cardBg,
@@ -58,35 +76,39 @@ class HomeTitleSwitcher extends StatelessWidget {
         for (var i = 0; i < availableHomeIds.length; i++)
           _buildItem(availableHomeIds[i], i),
       ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const LookoutMark(),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(activeHomeName, overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 2),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 20,
-              color: LookoutTheme.muted,
-            ),
-          ],
-        ),
-      ),
+      child: _title(canSwitch: true),
+    );
+  }
+
+  Widget _title({required bool canSwitch}) =>
+      LookoutTitlePill(title: activeHomeName, canSwitch: canSwitch);
+
+  String _homeLabel(String id, int index) {
+    if (id == activeHomeId) return activeHomeName;
+    final name = homeNames[id]?.trim();
+    return name != null && name.isNotEmpty ? name : 'Home ${index + 1}';
+  }
+
+  GlassMenuItem _glassItem(String id, int index) {
+    final selected = id == activeHomeId;
+    return GlassMenuItem(
+      title: _homeLabel(id, index),
+      subtitle: _shortId(id),
+      height: 52,
+      semanticsSelected: selected,
+      titleStyle: const TextStyle(color: LookoutTheme.ink),
+      subtitleStyle: const TextStyle(color: LookoutTheme.muted),
+      trailing: selected
+          ? const Icon(Icons.check_rounded, color: LookoutTheme.primary)
+          : null,
+      onTap: () {
+        if (!selected) onSelectHome?.call(id);
+      },
     );
   }
 
   PopupMenuItem<String> _buildItem(String id, int index) {
     final isSelected = id == activeHomeId;
-    final label = isSelected
-        ? activeHomeName
-        : (homeNames[id]?.trim().isNotEmpty == true
-            ? homeNames[id]!.trim()
-            : 'Home ${index + 1}');
     return PopupMenuItem<String>(
       value: id,
       child: Row(
@@ -103,7 +125,7 @@ class HomeTitleSwitcher extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  label,
+                  _homeLabel(id, index),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

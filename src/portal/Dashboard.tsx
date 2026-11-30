@@ -96,6 +96,7 @@ export function Dashboard() {
   const peopleState=usePeopleState(peopleStore);
   const [privacyMenuOpen, setPrivacyMenuOpen] = useState(false);
   const [privacyBusy, setPrivacyBusy] = useState(false);
+  const privacyTriggerRef = useRef<HTMLButtonElement>(null);
   const privacyMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [ackTarget, setAckTarget] = useState<WithId<AlertDoc> | null>(null);
@@ -119,18 +120,22 @@ export function Dashboard() {
   // Close privacy menu on outside click or Escape
   useEffect(() => {
     if (!privacyMenuOpen) return;
-    const onPointer = (e: MouseEvent) => {
+    privacyMenuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const onPointer = (e: PointerEvent) => {
       if (privacyMenuRef.current && !privacyMenuRef.current.contains(e.target as Node)) {
         setPrivacyMenuOpen(false);
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPrivacyMenuOpen(false);
+      if (e.key === 'Escape') {
+        setPrivacyMenuOpen(false);
+        privacyTriggerRef.current?.focus();
+      }
     };
-    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('pointerdown', onPointer);
     window.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('pointerdown', onPointer);
       window.removeEventListener('keydown', onKey);
     };
   }, [privacyMenuOpen]);
@@ -350,12 +355,9 @@ export function Dashboard() {
       {/* Page heading + Quick Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#171C26]">
+          <h1 className="page-title text-[#171C26]">
             Dashboard
           </h1>
-          <p className="mt-0.5 text-sm text-[#525D70]">
-            Live safety status and today&apos;s highlights for {home?.name ?? 'this home'}.
-          </p>
         </div>
 
         {/* Quick Actions */}
@@ -365,10 +367,11 @@ export function Dashboard() {
             <button
               type="button"
               disabled={privacyBusy}
+              ref={privacyTriggerRef}
               aria-haspopup="menu"
               aria-expanded={privacyMenuOpen}
               onClick={() => setPrivacyMenuOpen((v) => !v)}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition-colors ${
                 privacyActive
                   ? 'border-slate-400 bg-slate-100 text-slate-900 hover:bg-slate-200'
                   : 'border-[#E5E1D8] bg-white text-[#171C26] hover:bg-[#F1EFE9]'
@@ -383,10 +386,19 @@ export function Dashboard() {
               <div
                 role="menu"
                 aria-label="Privacy mode duration"
-                className="absolute left-0 z-30 mt-2 w-56 rounded-2xl border border-[#E5E1D8] bg-white p-1.5 shadow-lg sm:left-auto sm:right-0"
+                onKeyDown={(event) => {
+                  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+                  const index = items.indexOf(document.activeElement as HTMLButtonElement);
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const next = event.key === 'ArrowDown' ? index + 1 : (index < 0 ? items.length - 1 : index - 1);
+                    items[(next + items.length) % items.length]?.focus();
+                  }
+                }}
+                className="absolute left-0 z-30 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-2xl border border-[#E5E1D8] bg-white p-1.5 shadow-lg sm:left-auto sm:right-0"
               >
                 <p className="px-3 py-1.5 text-[11px] font-medium text-[#525D70]">
-                  Hide video feed (pose safety alerts stay on)
+                  Hide video. Safety alerts stay on.
                 </p>
                 {([15, 30, 60] as const).map((mins) => (
                   <button
@@ -394,7 +406,7 @@ export function Dashboard() {
                     type="button"
                     role="menuitem"
                     onClick={() => void handleSelectPrivacy(mins)}
-                    className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-left text-sm font-medium text-[#171C26] transition-colors hover:bg-[#E6F4F1]/60"
+                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-medium text-[#171C26] transition-colors hover:bg-[#E6F4F1]/60"
                   >
                     <span>{mins} min</span>
                     <span className="text-xs text-[#525D70]">Pause video</span>
@@ -407,7 +419,7 @@ export function Dashboard() {
                       type="button"
                       role="menuitem"
                       onClick={() => void handleSelectPrivacy(0)}
-                      className="flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#E6F4F1]"
+                      className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#E6F4F1]"
                     >
                       <span>End now</span>
                       <span className="text-xs">Resume video</span>
@@ -422,7 +434,7 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => void handleSummarizeToday()}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-white px-3.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[#E5E1D8] bg-white px-3.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/50"
           >
             <Sparkles className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
             <span>Summarise today</span>
@@ -432,7 +444,11 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => navigate(`/home/${routeHomeId}/timeline?focusAsk=1`)}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-5 text-sm font-semibold transition-colors ${
+              openAlerts.length > 0
+                ? 'border border-[#E5E1D8] bg-white text-[#0F766E] hover:bg-[#E6F4F1]'
+                : 'bg-[#0F766E] text-white hover:bg-[#0D5F59]'
+            }`}
           >
             <MessageCircleQuestion className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Ask</span>
@@ -449,131 +465,10 @@ export function Dashboard() {
         onDismiss={() => setToast((t) => ({ ...t, open: false }))}
       />
 
-      {/* Home Hub Status Card */}
-      <section
-        aria-label="Home computer status"
-        className={`rounded-2xl border bg-white p-5 shadow-xs ${
-          hubOffline ? 'border-rose-300 ring-1 ring-rose-200' : 'border-[#E5E1D8]'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
-              Home computer
-            </h2>
-            <StatusPill
-              state={effectiveHubState}
-              privacyUntilLabel={privacyUntilLabel}
-              fps={hubOffline ? undefined : hubStatus?.fps}
-              size="sm"
-            />
-          </div>
-
-          <span className="inline-flex items-center gap-1.5 text-xs text-[#525D70]">
-            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Last heartbeat: {lastBeatLabel}</span>
-          </span>
-        </div>
-
-        {/* Offline warning banner */}
-        {hubOffline && (
-          <div
-            role="alert"
-            className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-3 text-sm font-medium text-rose-950"
-          >
-            <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" aria-hidden="true" />
-            <span>{COPY.hubOffline(offlineSinceTime)}</span>
-          </div>
-        )}
-
-        {/* Active privacy banner */}
-        {privacyActive && privacyUntilLabel && (
-          <div
-            role="status"
-            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-2.5 text-sm text-slate-900"
-          >
-            <span className="flex items-center gap-2 font-medium">
-              <EyeOff className="h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
-              <span>{COPY.privacyOn(privacyUntilLabel)}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleSelectPrivacy(0)}
-              className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-[#171C26] hover:bg-slate-50"
-            >
-              End now
-            </button>
-          </div>
-        )}
-
-        {/* Pending privacy command when Hub is offline (CONTRACT §9) */}
-        {privacyPending && (
-          <div
-            role="status"
-            className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-950"
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-            <span>Pending: home computer is offline</span>
-          </div>
-        )}
-
-        {/* Metrics grid */}
-        <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/70 p-3">
-            <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
-              <Camera className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>Camera</span>
-            </dt>
-            <dd className="mt-1 text-sm font-semibold text-[#171C26]">
-              {hubOffline
-                ? 'Unavailable'
-                : hubStatus
-                  ? CAMERA_LABEL[hubStatus.camera]
-                  : 'Not paired'}
-            </dd>
-          </div>
-
-          <div className="rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/70 p-3">
-            <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
-              <Cpu className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>On-device AI</span>
-            </dt>
-            <dd className="mt-1 text-xs font-semibold text-[#171C26]">
-              {hubStatus ? (
-                <span>
-                  Text: {AI_READINESS_LABEL[hubStatus.ai.text]} · Image:{' '}
-                  {AI_READINESS_LABEL[hubStatus.ai.image]}
-                </span>
-              ) : (
-                'Waiting for Hub'
-              )}
-            </dd>
-          </div>
-
-          <div className="rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/70 p-3">
-            <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
-              <Activity className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>Tracking speed</span>
-            </dt>
-            <dd className="mt-1 font-mono text-sm font-semibold text-[#171C26]">
-              {!hubOffline && hubStatus ? `${Math.round(hubStatus.fps)} fps` : '—'}
-            </dd>
-          </div>
-
-          <div className="rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/70 p-3">
-            <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>Video privacy</span>
-            </dt>
-            <dd className="mt-1 text-sm font-semibold text-[#0D5F59]">Stays local</dd>
-          </div>
-        </dl>
-      </section>
-
       {/* Open Alerts Section */}
       <section aria-label="Open alerts" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold tracking-tight text-[#171C26]">
+          <h2 className="section-title text-[#171C26]">
             Open alerts
           </h2>
           {openAlerts.length > 0 && (
@@ -584,14 +479,14 @@ export function Dashboard() {
         </div>
 
         {openAlerts.length === 0 ? (
-          <div className="flex items-start gap-3 rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs">
+          <div className="flex items-start gap-3 rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
               <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
-              <p className="text-sm font-semibold text-[#171C26]">All calm right now</p>
+              <p className="text-sm font-semibold text-[#171C26]">No open alerts</p>
               <p className="mt-0.5 text-sm text-[#525D70]">
-                No alerts today. Last seen {lastSeenTime} in the {lastSeenZone}.
+                {lastSeenNote ? `No alerts today. Last seen ${lastSeenTime} in the ${lastSeenZone}.` : 'No recent activity recorded.'}
               </p>
             </div>
           </div>
@@ -610,73 +505,194 @@ export function Dashboard() {
         )}
       </section>
 
-      {/* Today at a glance */}
-      <section aria-label="Today at a glance" className="space-y-3">
-        <h2 className="text-lg font-semibold tracking-tight text-[#171C26]">
-          Today at a glance
-        </h2>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        {/* Today at a glance */}
+        <section aria-label="Today at a glance" className="space-y-3">
+          <h2 className="section-title text-[#171C26]">
+            Today at a glance
+          </h2>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#525D70]">
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>Last seen</span>
+          <div className="grid grid-cols-2 gap-x-5 gap-y-4 rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>Last seen</span>
+              </div>
+              <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
+                {lastSeenNote ? lastSeenTime : '—'}
+              </p>
+              <p className="mt-0.5 text-xs text-[#525D70]">
+                {lastSeenNote ? `In the ${lastSeenZone}` : 'No activity yet today'}
+              </p>
             </div>
-            <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
-              {lastSeenNote ? lastSeenTime : '—'}
-            </p>
-            <p className="mt-0.5 text-xs text-[#525D70]">
-              {lastSeenNote ? `In the ${lastSeenZone}` : 'No activity yet today'}
-            </p>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <Activity className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>Last activity</span>
+              </div>
+              <p className="mt-2 text-sm font-semibold text-[#171C26]">
+                {latestNote ? latestNote.activity : 'Waiting for notes'}
+              </p>
+              <p className="mt-1 text-xs capitalize text-[#525D70]">
+                {latestNote
+                  ? `Posture: ${latestNote.posture}`
+                  : 'Notes update as activity changes'}
+              </p>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>Notes today</span>
+              </div>
+              <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
+                {todayNotes.length}
+              </p>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <Bell className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>Alerts today</span>
+              </div>
+              <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
+                {openAlerts.length} open · {handledAlerts.length} handled
+              </p>
+              <p className="mt-0.5 text-xs text-[#525D70]">
+                {todayAlerts.length} logged today
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Home Hub Status Card */}
+        <section
+          aria-label="Home computer status"
+          className={`self-start rounded-2xl border bg-white p-4 sm:p-5 ${
+            hubOffline ? 'border-rose-300 ring-1 ring-rose-200' : 'border-[#E5E1D8]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <h2 className="section-title text-[#171C26]">
+                Home computer
+              </h2>
+              <StatusPill
+                state={effectiveHubState}
+                privacyUntilLabel={privacyUntilLabel}
+                fps={hubOffline ? undefined : hubStatus?.fps}
+                size="sm"
+              />
+            </div>
+
+            <span className="inline-flex items-center gap-1.5 text-xs text-[#525D70]">
+              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Last heartbeat: {lastBeatLabel}</span>
+            </span>
           </div>
 
-          <div className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#525D70]">
-              <Activity className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>Last activity</span>
+          {/* Offline warning banner */}
+          {hubOffline && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-3 text-sm font-medium text-rose-950"
+            >
+              <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" aria-hidden="true" />
+              <span>{COPY.hubOffline(offlineSinceTime)}</span>
             </div>
-            <p className="mt-2 line-clamp-1 text-sm font-semibold text-[#171C26]">
-              {latestNote ? latestNote.activity : 'Waiting for notes'}
-            </p>
-            <p className="mt-1 text-xs capitalize text-[#525D70]">
-              {latestNote
-                ? `Posture: ${latestNote.posture}`
-                : 'Notes update as activity changes'}
-            </p>
-          </div>
+          )}
 
-          <div className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#525D70]">
-              <FileText className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>Notes today</span>
+          {/* Active privacy banner */}
+          {privacyActive && privacyUntilLabel && (
+            <div
+              role="status"
+              className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-2.5 text-sm text-slate-900"
+            >
+              <span className="flex items-center gap-2 font-medium">
+                <EyeOff className="h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
+                <span>{COPY.privacyOn(privacyUntilLabel)}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleSelectPrivacy(0)}
+                className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-[#171C26] hover:bg-slate-50"
+              >
+                End now
+              </button>
             </div>
-            <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
-              {todayNotes.length}
-            </p>
-            <p className="mt-0.5 text-xs text-[#525D70]">
-              Short text activity entries
-            </p>
-          </div>
+          )}
 
-          <div className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#525D70]">
-              <Bell className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
-              <span>Alerts today</span>
+          {/* Pending privacy command when Hub is offline (CONTRACT §9) */}
+          {privacyPending && (
+            <div
+              role="status"
+              className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-950"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <span>Pending: home computer is offline</span>
             </div>
-            <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
-              {openAlerts.length} open · {handledAlerts.length} handled
-            </p>
-            <p className="mt-0.5 text-xs text-[#525D70]">
-              {todayAlerts.length} logged today
-            </p>
-          </div>
-        </div>
-      </section>
+          )}
+
+          {/* Metrics grid */}
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[#E5E1D8] pt-4">
+            <div className="min-w-0">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <Camera className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>Camera</span>
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-[#171C26]">
+                {hubOffline
+                  ? 'Unavailable'
+                  : hubStatus
+                    ? CAMERA_LABEL[hubStatus.camera]
+                    : 'Not paired'}
+              </dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <Cpu className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>On-device AI</span>
+              </dt>
+              <dd className="mt-1 text-xs font-semibold text-[#171C26]">
+                {hubStatus ? (
+                  <span>
+                    Text: {AI_READINESS_LABEL[hubStatus.ai.text]} · Image:{' '}
+                    {AI_READINESS_LABEL[hubStatus.ai.image]}
+                  </span>
+                ) : (
+                  'Waiting for Hub'
+                )}
+              </dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <Activity className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>Tracking speed</span>
+              </dt>
+              <dd className="mt-1 font-mono text-sm font-semibold text-[#171C26]">
+                {!hubOffline && hubStatus ? `${Math.round(hubStatus.fps)} fps` : '—'}
+              </dd>
+            </div>
+
+            <div className="min-w-0">
+              <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                <span>Video privacy</span>
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-[#0D5F59]">Stays local</dd>
+            </div>
+          </dl>
+        </section>
+
+      </div>
 
       {/* Handled / Recent Alerts */}
       {handledAlerts.length > 0 && (
         <section aria-label="Recent handled alerts" className="space-y-3">
-          <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+          <h2 className="section-title text-[#171C26]">
             Recent handled alerts
           </h2>
           <div className="space-y-3">
@@ -724,7 +740,7 @@ export function Dashboard() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold tracking-tight text-[#171C26]">
+                <h2 className="section-title text-[#171C26]">
                   Today&apos;s summary
                 </h2>
                 <p className="mt-0.5 text-xs text-[#525D70]">
@@ -735,7 +751,7 @@ export function Dashboard() {
                 type="button"
                 aria-label="Close summary"
                 onClick={() => setSummarySheet((s) => ({ ...s, open: false }))}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#525D70] hover:bg-[#F1EFE9] hover:text-[#171C26]"
+                className="inline-flex min-h-11 min-w-[44px] items-center justify-center rounded-xl text-[#525D70] hover:bg-[#F1EFE9] hover:text-[#171C26]"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>

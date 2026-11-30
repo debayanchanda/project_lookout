@@ -29,26 +29,22 @@ const SEVERITY_CONFIG: Record<
     label: string;
     Icon: typeof AlertOctagon;
     badgeClass: string;
-    accentClass: string;
   }
 > = {
   urgent: {
     label: 'Urgent',
     Icon: AlertOctagon,
-    badgeClass: 'border-red-300 bg-red-50 text-red-900',
-    accentClass: 'border-l-red-600',
+    badgeClass: 'border-rose-300 bg-rose-50 text-rose-900',
   },
   check_in: {
     label: 'Check-in',
     Icon: AlertTriangle,
-    badgeClass: 'border-red-300 bg-red-50 text-red-950',
-    accentClass: 'border-l-red-500',
+    badgeClass: 'border-amber-300 bg-amber-50 text-amber-950',
   },
   info: {
     label: 'Info',
     Icon: Info,
     badgeClass: 'border-[#99D5C9] bg-[#E6F4F1] text-[#0D5F59]',
-    accentClass: 'border-l-[#0F766E]',
   },
 };
 
@@ -126,7 +122,7 @@ export function AlertCard({
     <article
       aria-live={isUrgentLive ? 'assertive' : undefined}
       aria-atomic={isUrgentLive ? 'true' : undefined}
-      className={`rounded-2xl border border-[#E5E1D8] border-l-4 ${sev.accentClass} bg-white text-[#171C26] shadow-xs transition-shadow hover:shadow-sm ${
+      className={`rounded-2xl border ${isUrgentLive ? "border-rose-300" : "border-[#E5E1D8]"} bg-white text-[#171C26] ${
         compact ? 'p-3.5' : 'p-4 sm:p-5'
       } ${className}`}
     >
@@ -208,7 +204,7 @@ export function AlertCard({
             <button
               type="button"
               onClick={onAcknowledge}
-              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold transition-colors ${
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors ${
                 alert.status === 'open'
                   ? 'bg-[#0F766E] text-white hover:bg-[#0D5F59]'
                   : 'border border-[#E5E1D8] bg-[#F8F7F4] text-[#171C26] hover:bg-[#F1EFE9]'
@@ -222,7 +218,7 @@ export function AlertCard({
             <button
               type="button"
               onClick={onDetails}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E5E1D8] bg-white px-4 text-sm font-semibold text-[#171C26] transition-colors hover:bg-[#F8F7F4]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-full border border-[#E5E1D8] bg-white px-4 text-sm font-semibold text-[#171C26] transition-colors hover:bg-[#F8F7F4]"
             >
               Details
             </button>

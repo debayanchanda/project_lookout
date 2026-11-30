@@ -77,10 +77,10 @@ function PortalShell({ children }: { children?: ReactNode }) {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4] text-[#171C26] lg:flex">
+    <div className="min-h-dvh bg-[#F8F7F4] text-[#171C26] lg:flex">
       {incident && <IncidentNotice key={incident.id} title={incident.title} detail={incident.detail} onDismiss={()=>setIncident(null)} onOpen={()=>{navigate(base+"/alerts/"+incident.id);setIncident(null);}}/>}
       {/* Desktop Left Sidebar (>=1024px) */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#E5E1D8] lg:bg-white">
+      <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#E5E1D8] lg:bg-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
         <div className="flex h-16 items-center gap-2.5 border-b border-[#E5E1D8] px-5">
           <Link
             to="/"
@@ -167,10 +167,10 @@ function PortalShell({ children }: { children?: ReactNode }) {
       </aside>
 
       {/* Main Column */}
-      <div className="flex min-h-screen flex-1 flex-col min-w-0">
+      <div className="flex min-h-dvh flex-1 flex-col min-w-0">
         {/* Top Persistent Header Bar */}
-        <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white/95 backdrop-blur-xs">
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
+        <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white pt-[env(safe-area-inset-top)] floating-chrome">
+          <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-4 py-2.5 sm:flex sm:justify-between sm:px-6">
             <div className="flex min-w-0 items-center gap-2.5">
               <Link
                 to={base}
@@ -180,12 +180,12 @@ function PortalShell({ children }: { children?: ReactNode }) {
                 <LookoutMark tiled size={36} />
               </Link>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="truncate text-base font-bold tracking-tight text-[#171C26]">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="min-w-0 truncate text-base font-bold tracking-tight text-[#171C26]">
                     {home?.name ?? (loading ? 'Loading home…' : 'Caregiver Portal')}
                   </span>
                   {isDemo && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-900">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
                       <FlaskConical className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span>Demo Preview</span>
                     </span>
@@ -194,17 +194,18 @@ function PortalShell({ children }: { children?: ReactNode }) {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="contents sm:flex sm:items-center sm:gap-2">
               <StatusPill
                 state={effectiveHubState}
                 privacyUntilLabel={privacyUntilLabel}
                 fps={hubOffline ? undefined : hubStatus?.fps}
                 size="sm"
+                className="col-span-2 justify-self-start ps-0 sm:ps-2.5"
               />
               <Link
                 to={`${base}/contacts`}
                 aria-label="Contacts"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#171C26] transition-colors hover:bg-[#E6F4F1] lg:hidden"
+                className="inline-flex min-h-[44px] items-center col-start-2 row-start-1 gap-1.5 rounded-full border border-[#E5E1D8] bg-[#F8F7F4] px-3 text-xs font-semibold text-[#171C26] transition-colors hover:bg-[#E6F4F1] lg:hidden"
               >
                 <Users className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span className="hidden sm:inline">Contacts</span>
@@ -248,7 +249,7 @@ function PortalShell({ children }: { children?: ReactNode }) {
         </header>
 
         {/* Page Content */}
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 pb-24 sm:px-6 sm:py-6 lg:pb-10">
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-8 lg:pb-10">
           {error && (
             <div
               role="alert"
@@ -269,41 +270,31 @@ function PortalShell({ children }: { children?: ReactNode }) {
       {/* Mobile Bottom Tab Bar (<1024px) */}
       <nav
         aria-label="Portal tabs"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E1D8] bg-white/95 backdrop-blur-xs lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-4">
+        <div className="mx-auto grid max-w-lg grid-cols-4 rounded-[1.75rem] border border-[#E5E1D8] bg-white p-1 shadow-sm floating-chrome">
           {mobileTabItems.map(({ to, label, Icon, end, badge }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `relative flex min-h-[56px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium transition-colors ${
+                `relative flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-3xl px-1 text-xs font-medium transition-colors ${
                   isActive
-                    ? 'font-semibold text-[#0F766E]'
+                    ? 'bg-[#E6F4F1] font-semibold text-[#0F766E]'
                     : 'text-[#525D70] hover:text-[#171C26]'
                 }`
               }
             >
-              {({ isActive }) => (
-                <>
-                  {isActive && (
-                    <span
-                      className="absolute inset-x-4 top-0 h-0.5 rounded-b-full bg-[#0F766E]"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative">
-                    <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                    {typeof badge === 'number' && badge > 0 && (
-                      <span className="absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
-                        {badge}
-                      </span>
-                    )}
+              <span className="relative">
+                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                {typeof badge === 'number' && badge > 0 && (
+                  <span className="absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                    {badge}
                   </span>
-                  <span>{label}</span>
-                </>
-              )}
+                )}
+              </span>
+              <span>{label}</span>
             </NavLink>
           ))}
         </div>

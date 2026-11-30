@@ -11,16 +11,18 @@ class StatusPill extends StatelessWidget {
     required this.home,
     required this.hubStatus,
     this.onTap,
+    this.compact = false,
   });
 
   final HomeDoc? home;
   final HubStatusDoc? hubStatus;
   final VoidCallback? onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    late final Widget badge;
+    late final _Badge badge;
 
     if (home != null && home!.isPrivacyActive(now)) {
       final untilStr = formatHomeHhMm(
@@ -69,12 +71,29 @@ class StatusPill extends StatelessWidget {
     }
 
     if (onTap == null) return badge;
+    if (compact) {
+      return Tooltip(
+        message: '${badge.label}. Status and privacy',
+        excludeFromSemantics: true,
+        child: GlassIconButton(
+          size: LookoutTheme.touchTarget,
+          semanticLabel: '${badge.label}. Status and privacy',
+          onPressed: onTap,
+          icon: Icon(badge.icon, color: badge.fg),
+        ),
+      );
+    }
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
-        child: badge,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: LookoutTheme.touchTarget,
+          ),
+          child: Center(widthFactor: 1, heightFactor: 1, child: badge),
+        ),
       ),
     );
   }

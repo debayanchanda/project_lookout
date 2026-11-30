@@ -1041,7 +1041,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               className="inline-flex min-h-[44px] items-center gap-2 font-bold tracking-tight text-[#171C26]"
             >
               <LookoutMark tiled />
-              <span>Lookout Sandbox</span>
+              <h1 className="section-title">Lookout Sandbox</h1>
             </Link>
 
           </div>
@@ -1055,7 +1055,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             </Link>
             <Link
               to="/hub"
-              className="inline-flex min-h-[44px] items-center rounded-xl bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#0D5F59] sm:text-sm"
+              className="inline-flex min-h-[44px] items-center rounded-full border border-[#E5E1D8] px-4 text-xs font-semibold text-[#171C26] hover:bg-[#F1EFE9] sm:text-sm"
             >
               Open Hub
             </Link>
@@ -1081,14 +1081,14 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               <div
                 role="tablist"
                 aria-label="Video source"
-                className="inline-flex rounded-xl border border-[#E5E1D8] bg-[#F1EFE9] p-0.5"
+                className="inline-flex max-w-full flex-wrap rounded-3xl border border-[#E5E1D8] bg-[#F1EFE9] p-1"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={sourceTab === 'clip'}
                   onClick={() => setSourceTab('clip')}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold sm:text-sm ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
                     sourceTab === 'clip'
                       ? 'bg-[#0F766E] text-white'
                       : 'text-[#525D70] hover:text-[#171C26]'
@@ -1102,7 +1102,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                   role="tab"
                   aria-selected={sourceTab === 'webcam'}
                   onClick={() => setSourceTab('webcam')}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold sm:text-sm ${
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
                     sourceTab === 'webcam'
                       ? 'bg-[#0F766E] text-white'
                       : 'text-[#525D70] hover:text-[#171C26]'
@@ -1115,8 +1115,11 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                   type="button"
                   role="tab"
                   aria-selected={sourceTab === 'upload'}
-                  onClick={() => setSourceTab('upload')}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold sm:text-sm ${
+                  onClick={() => {
+                    setSourceTab('upload');
+                    fileInputRef.current?.click();
+                  }}
+                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
                     sourceTab === 'upload'
                       ? 'bg-[#0F766E] text-white'
                       : 'text-[#525D70] hover:text-[#171C26]'
@@ -1267,7 +1270,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           <div className="order-1 min-w-0 space-y-4 lg:order-2">
             <section
               aria-label="Sandbox vision stage"
-              className="overflow-hidden rounded-3xl border border-slate-800 bg-[#0B111B] text-slate-100 shadow-lg ring-4 ring-teal-100"
+              className="overflow-hidden rounded-2xl border border-slate-800 bg-[#0B111B] text-slate-100"
             >
               {/* Stage Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#121A28] px-4 py-2.5">
@@ -1391,7 +1394,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               </div>
             </section>
 
-
+            <p className="text-sm leading-6 text-slate-600">Strict local keeps images on this device. Cloud review can use up to six images from the last two minutes. Continuous video stays local.</p>
             {/* TelemetryBar */}
             <TelemetryBar showMode={false}
               counters={counters}

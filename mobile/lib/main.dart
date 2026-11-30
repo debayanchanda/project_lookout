@@ -25,6 +25,7 @@ import 'ui/screens/smoke_test_screen.dart';
 import 'ui/shell/app_shell.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/shared_widgets.dart';
+import 'ui/widgets/lookout_header.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -193,19 +194,17 @@ class _LookoutAppState extends State<LookoutApp> {
 
   Widget _homeSyncStatus(Object? error) {
     final code = error is FirebaseException ? error.code : null;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Your homes'),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await _pushService.cleanupOnSignOut();
-              await _authService.signOut();
-            },
-            child: const Text('Sign out'),
-          ),
-        ],
-      ),
+    return LookoutPageScaffold(
+      title: 'Your homes',
+      actions: [
+        TextButton(
+          onPressed: () async {
+            await _pushService.cleanupOnSignOut();
+            await _authService.signOut();
+          },
+          child: const Text('Sign out'),
+        ),
+      ],
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

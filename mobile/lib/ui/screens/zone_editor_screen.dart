@@ -9,6 +9,7 @@ import '../../models/home.dart';
 import '../../models/home_camera.dart';
 import '../../services/hybrid_ai_bridge.dart';
 import '../theme.dart';
+import '../widgets/lookout_header.dart';
 
 /// Interactive Room Zone Editor shared across iOS and Android.
 ///
@@ -38,7 +39,7 @@ class ZoneEditorScreen extends StatefulWidget {
   final HybridAiPort bridge;
   final String cloudModel;
   final Future<void> Function(List<HomeZone> zones, String? cameraId)
-      onSaveZones;
+  onSaveZones;
   final bool canSaveToHome;
   final Future<Uint8List> Function(Uri uri)? snapshotFetcher;
 
@@ -239,8 +240,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     final bytes = _snapshotBytes;
     if (bytes == null || bytes.isEmpty) {
       setState(() {
-        _statusMessage =
-            'Load a room snapshot first so AI can see your room.';
+        _statusMessage = 'Load a room snapshot first so AI can see your room.';
       });
       return;
     }
@@ -300,10 +300,14 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
       _dragCurrent = null;
     });
     if (start == null || end == null) return;
-    final x1 = (math.min(start.dx, end.dx).clamp(0.0, 1.0) * 1000).round() / 1000;
-    final y1 = (math.min(start.dy, end.dy).clamp(0.0, 1.0) * 1000).round() / 1000;
-    final x2 = (math.max(start.dx, end.dx).clamp(0.0, 1.0) * 1000).round() / 1000;
-    final y2 = (math.max(start.dy, end.dy).clamp(0.0, 1.0) * 1000).round() / 1000;
+    final x1 =
+        (math.min(start.dx, end.dx).clamp(0.0, 1.0) * 1000).round() / 1000;
+    final y1 =
+        (math.min(start.dy, end.dy).clamp(0.0, 1.0) * 1000).round() / 1000;
+    final x2 =
+        (math.max(start.dx, end.dx).clamp(0.0, 1.0) * 1000).round() / 1000;
+    final y2 =
+        (math.max(start.dy, end.dy).clamp(0.0, 1.0) * 1000).round() / 1000;
     if (x2 - x1 < 0.04 || y2 - y1 < 0.04) return;
 
     final typedName = _nameController.text.trim();
@@ -340,8 +344,9 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     try {
       await widget.onSaveZones(zonesToSave, _selectedCameraId);
       if (!mounted) return;
-      final scopeLabel =
-          camera != null ? '${camera.name} in ${widget.homeName}' : widget.homeName;
+      final scopeLabel = camera != null
+          ? '${camera.name} in ${widget.homeName}'
+          : widget.homeName;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -366,23 +371,25 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     final visibleZones = _visibleZones;
     final selectedCamera = _selectedCamera;
 
-    return Scaffold(
-      backgroundColor: LookoutTheme.surfaceBg,
-      appBar: AppBar(
-        backgroundColor: LookoutTheme.surfaceBg,
-        title: const Text('Room Zones'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              child: Text(_saving ? 'Saving…' : 'Save'),
-            ),
+    return LookoutPageScaffold(
+      title: 'Room Zones',
+      homeName: widget.homeName,
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Saving…' : 'Save'),
           ),
-        ],
-      ),
+        ),
+      ],
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8 + LookoutPageScaffold.topInset(context),
+          16,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           if (_statusMessage != null) ...[
             Container(
@@ -470,8 +477,9 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                             ? const SizedBox(
                                 width: 14,
                                 height: 14,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.refresh_rounded, size: 17),
                         label: Text(
@@ -498,7 +506,8 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                               )
                             : const Icon(Icons.auto_awesome, size: 17),
                         label: Text(
-                            _detecting ? 'Detecting…' : 'Auto-detect AI'),
+                          _detecting ? 'Detecting…' : 'Auto-detect AI',
+                        ),
                       ),
                     ),
                   ],
@@ -516,12 +525,14 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
               aspectRatio: 16 / 9,
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final size =
-                      Size(constraints.maxWidth, constraints.maxHeight);
+                  final size = Size(
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                  );
                   Offset toNorm(Offset local) => Offset(
-                        (local.dx / size.width).clamp(0.0, 1.0),
-                        (local.dy / size.height).clamp(0.0, 1.0),
-                      );
+                    (local.dx / size.width).clamp(0.0, 1.0),
+                    (local.dy / size.height).clamp(0.0, 1.0),
+                  );
                   return GestureDetector(
                     onPanStart: (d) => setState(() {
                       _dragStart = toNorm(d.localPosition);
@@ -549,8 +560,8 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                                 _loadingSnapshot
                                     ? 'Loading room snapshot…'
                                     : selectedCamera != null
-                                        ? 'Drag anywhere to draw a zone box for ${selectedCamera.name}\n(tap Refresh snapshot on home Wi-Fi to load the room image)'
-                                        : 'Drag anywhere to draw a zone box\n(or load a local go2rtc snapshot above)',
+                                    ? 'Drag anywhere to draw a zone box for ${selectedCamera.name}\n(tap Refresh snapshot on home Wi-Fi to load the room image)'
+                                    : 'Drag anywhere to draw a zone box\n(or load a local go2rtc snapshot above)',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white60,
@@ -589,7 +600,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Draw New Zone (Drag on Canvas)',
+                  'Draw a zone',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -693,11 +704,15 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                       style: const TextStyle(fontSize: 12),
                     ),
                     trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline,
-                          color: LookoutTheme.urgent, size: 20),
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        color: LookoutTheme.urgent,
+                        size: 20,
+                      ),
                       onPressed: () => setState(() {
-                        _allZones =
-                            _allZones.where((e) => e.id != z.id).toList();
+                        _allZones = _allZones
+                            .where((e) => e.id != z.id)
+                            .toList();
                         if (_activeZoneId == z.id) _activeZoneId = null;
                       }),
                     ),
@@ -790,10 +805,14 @@ class _ZonesPainter extends CustomPainter {
       tp.paint(
         canvas,
         Offset(
-          (cx / z.points.length - tp.width / 2)
-              .clamp(4.0, math.max(4.0, size.width - tp.width - 4)),
-          (cy / z.points.length - tp.height / 2)
-              .clamp(4.0, math.max(4.0, size.height - tp.height - 4)),
+          (cx / z.points.length - tp.width / 2).clamp(
+            4.0,
+            math.max(4.0, size.width - tp.width - 4),
+          ),
+          (cy / z.points.length - tp.height / 2).clamp(
+            4.0,
+            math.max(4.0, size.height - tp.height - 4),
+          ),
         ),
       );
     }

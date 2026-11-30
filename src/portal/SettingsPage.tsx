@@ -292,12 +292,9 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7 sm:space-y-8">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#171C26]">Settings</h1>
-        <p className="mt-0.5 text-sm text-[#525D70]">
-          Manage home details, honest privacy choices, paired devices, and family access.
-        </p>
+        <h1 className="page-title text-[#171C26]">Settings</h1>
       </div>
 
       <Toast
@@ -323,11 +320,11 @@ export function SettingsPage() {
       {/* Section 1: Home */}
       <section
         aria-label="Home details"
-        className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs space-y-4"
+        className="rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-6 space-y-4"
       >
         <div className="flex items-center gap-2">
           <Home className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
-          <h2 className="text-base font-semibold tracking-tight text-[#171C26]">Home</h2>
+          <h2 className="section-title text-[#171C26]">Home</h2>
         </div>
 
         <form onSubmit={(e) => void handleSaveHomeMeta(e)} className="space-y-4">
@@ -377,7 +374,7 @@ export function SettingsPage() {
             <button
               type="submit"
               disabled={savingHome || !nameInput.trim()}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{savingHome ? 'Saving…' : 'Save'}</span>
@@ -389,12 +386,12 @@ export function SettingsPage() {
       {/* Section 2: Privacy (honest copy per §29.3) */}
       <section
         aria-label="Privacy settings"
-        className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs space-y-4"
+        className="rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-6 space-y-4"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Lock className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
-            <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+            <h2 className="section-title text-[#171C26]">
               Privacy
             </h2>
           </div>
@@ -524,10 +521,10 @@ export function SettingsPage() {
           <div className="flex items-start justify-between gap-4 py-3.5">
             <div>
               <p className="text-sm font-semibold text-[#171C26]">Push alerts on this browser</p>
-              <p className="mt-0.5 text-xs text-[#525D70]">Receive caregiver alerts while Lookout is in the background.</p>
+              <p className="mt-0.5 text-xs text-[#525D70]">Receive alerts when Lookout is in the background.</p>
             </div>
             <button type="button" disabled={isDemo || pushBusy} onClick={() => void enablePush()}
-              className="rounded-xl bg-[#0F766E] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              className="rounded-full bg-[#0F766E] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
               {pushBusy ? 'Enabling…' : 'Enable push'}
             </button>
           </div>
@@ -542,7 +539,7 @@ export function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Monitor className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
-            <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+            <h2 className="section-title text-[#171C26]">
               Devices &amp; family members
             </h2>
           </div>
@@ -551,7 +548,7 @@ export function SettingsPage() {
             <button
               type="button"
               onClick={() => void requestPairingCode('caregiver')}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Add device</span>
@@ -711,7 +708,7 @@ export function SettingsPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold tracking-tight text-[#171C26]">
+                <h2 className="section-title text-[#171C26]">
                   Add a device
                 </h2>
                 <p className="mt-0.5 text-xs text-[#525D70]">
