@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'firestore_repo.dart';
 
 class PushService {
@@ -11,11 +13,42 @@ class PushService {
 
   final FirestoreRepo repo;
   final FirebaseMessaging _messaging;
+  final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
 
   StreamSubscription<String>? _tokenSub;
+  StreamSubscription<RemoteMessage>? _foregroundSub;
+  StreamSubscription<RemoteMessage>? _openedSub;
+  bool _localNotifReady = false;
   String? _activeToken;
   String? _activeHomeId;
   String? _activeUid;
+
+  Future<void> _ensureLocalNotifications(
+    void Function(String alertId) onAlertTap,
+  ) async {
+    if (_localNotifReady || kIsWeb) return;
+    try {
+      const androidInit =
+          AndroidInitializationSettings('@drawable/ic_lookout_notification');
+      const darwinInit = DarwinInitializationSettings();
+      await _localNotifications.initialize(
+        settings: const InitializationSettings(
+          android: androidInit,
+          iOS: darwinInit,
+        ),
+        onDidReceiveNotificationResponse: (response) {
+          final alertId = response.payload;
+          if (alertId != null && alertId.isNotEmpty) {
+            onAlertTap(alertId);
+          }
+        },
+      );
+      _localNotifReady = true;
+    } catch (e) {
+      debugPrint('Local notifications init note: $e');
+    }
+  }
 
   Future<void> initForHome({
     required String homeId,
@@ -26,12 +59,32 @@ class PushService {
     _activeUid = uid;
 
     try {
-      await _messaging.requestPermission(
+      await _ensureLocalNotifications(onAlertTap);
+
+      final settings = await _messaging.requestPermission(
         alert: true,
         badge: true,
         sound: true,
         criticalAlert: false,
       );
+      debugPrint('Push authorizationStatus: ${settings.authorizationStatus}');
+
+      // Enable foreground OS banners + sound on iOS.
+      await _messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+
+      // On iOS, APNs token may take a moment right after first permission grant.
+      if (!kIsWeb && Platform.isIOS) {
+        String? apns = await _messaging.getAPNSToken();
+        if (apns == null) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          apns = await _messaging.getAPNSToken();
+        }
+        debugPrint('iOS APNs token present: ${apns != null}');
+      }
 
       // ignore: deprecated_member_use
       final token = await _messaging.getToken();
@@ -47,7 +100,45 @@ class PushService {
         _safeRegister(homeId, uid, newToken);
       });
 
-      FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      // Foreground FCM banner on Android (iOS handles foreground presentation natively).
+      await _foregroundSub?.cancel();
+      _foregroundSub = FirebaseMessaging.onMessage.listen((message) {
+        if (kIsWeb || Platform.isIOS) return;
+        final notif = message.notification;
+        if (notif == null) return;
+        final alertId = message.data['alertId'] as String?;
+        final severity = (message.data['severity'] as String?) ?? 'urgent';
+        final channelId = severity == 'urgent'
+            ? 'urgent_alerts'
+            : (severity == 'check_in' ? 'check_ins' : 'info');
+        final channelName = severity == 'urgent'
+            ? 'Urgent safety alerts'
+            : (severity == 'check_in' ? 'Check-in alerts' : 'Activity updates');
+        _localNotifications.show(
+          id: (alertId ?? notif.hashCode.toString()).hashCode,
+          title: notif.title ?? 'Lookout safety alert',
+          body: notif.body ?? 'Tap to view details.',
+          notificationDetails: NotificationDetails(
+            android: AndroidNotificationDetails(
+              channelId,
+              channelName,
+              importance: severity == 'urgent'
+                  ? Importance.high
+                  : (severity == 'check_in'
+                      ? Importance.defaultImportance
+                      : Importance.low),
+              priority: severity == 'urgent'
+                  ? Priority.high
+                  : Priority.defaultPriority,
+              icon: '@drawable/ic_lookout_notification',
+            ),
+          ),
+          payload: alertId,
+        );
+      });
+
+      await _openedSub?.cancel();
+      _openedSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
         final alertId = message.data['alertId'] as String?;
         if (alertId != null && alertId.isNotEmpty) {
           onAlertTap(alertId);
@@ -60,7 +151,6 @@ class PushService {
         onAlertTap(initAlertId);
       }
     } catch (e) {
-      // Expected on iOS with free Apple ID (no APNs entitlement); live Firestore alerts still work.
       debugPrint('PushService init note (falling back to live Firestore): $e');
     }
   }
@@ -78,7 +168,11 @@ class PushService {
     final uid = _activeUid;
     final token = _activeToken;
     await _tokenSub?.cancel();
+    await _foregroundSub?.cancel();
+    await _openedSub?.cancel();
     _tokenSub = null;
+    _foregroundSub = null;
+    _openedSub = null;
     if (homeId != null && uid != null && token != null) {
       try {
         await repo.removeFcmToken(homeId: homeId, uid: uid, token: token);
