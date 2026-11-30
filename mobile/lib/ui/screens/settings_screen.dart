@@ -32,8 +32,6 @@ class SettingsScreen extends StatefulWidget {
     required this.onSwitchHome,
     this.userDisplayName,
     this.userEmail,
-    this.availableHomeIds = const [],
-    this.onSelectHome,
     this.pushService,
     this.demoController,
   });
@@ -49,8 +47,6 @@ class SettingsScreen extends StatefulWidget {
   final DemoHomeController? demoController;
   final String? userDisplayName;
   final String? userEmail;
-  final List<String> availableHomeIds;
-  final ValueChanged<String>? onSelectHome;
   final VoidCallback onSignOut;
   final VoidCallback onOpenSmokeTest;
   final VoidCallback onSwitchHome;
@@ -172,40 +168,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: 'Home ID',
                   value: widget.home.id,
                 ),
-                if (!isPreview && widget.availableHomeIds.length > 1) ...[
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Switch between your homes',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: LookoutTheme.muted,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var i = 0; i < widget.availableHomeIds.length; i++)
-                        ChoiceChip(
-                          label: Text(
-                            widget.availableHomeIds[i] == widget.home.id
-                                ? 'Home ${i + 1} (current)'
-                                : 'Home ${i + 1} · ${widget.availableHomeIds[i].substring(0, widget.availableHomeIds[i].length > 6 ? 6 : widget.availableHomeIds[i].length)}',
-                          ),
-                          selected: widget.availableHomeIds[i] == widget.home.id,
-                          onSelected: (_) {
-                            final id = widget.availableHomeIds[i];
-                            if (id != widget.home.id) {
-                              widget.onSelectHome?.call(id);
-                              Navigator.of(context).pop();
-                            }
-                          },
-                        ),
-                    ],
-                  ),
-                ],
                 const SizedBox(height: 12),
                 if (!hasSignedInUser)
                   SizedBox(

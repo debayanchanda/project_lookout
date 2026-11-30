@@ -31,17 +31,23 @@ Future<void> main() async {
   await Firebase.initializeApp();
 
   // App Check must be activated BEFORE Firestore, Storage, Functions, or AI Logic.
-  try {
-    await FirebaseAppCheck.instance.activate(
-      providerAndroid: kReleaseMode
-          ? const AndroidPlayIntegrityProvider()
-          : const AndroidDebugProvider(),
-      providerApple: kReleaseMode
-          ? const AppleAppAttestWithDeviceCheckFallbackProvider()
-          : const AppleDebugProvider(),
-    );
-  } catch (e) {
-    debugPrint('AppCheck activate note: $e');
+  // On iOS, AppDelegate.swift already configures AppCheckProviderFactory before
+  // FirebaseApp.configure() (Debug provider for dev-signed builds with
+  // embedded.mobileprovision, App Attest for App Store builds); calling
+  // activate() here in release mode would overwrite it with App Attest.
+  if (defaultTargetPlatform != TargetPlatform.iOS) {
+    try {
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: kReleaseMode
+            ? const AndroidPlayIntegrityProvider()
+            : const AndroidDebugProvider(),
+        providerApple: kReleaseMode
+            ? const AppleAppAttestWithDeviceCheckFallbackProvider()
+            : const AppleDebugProvider(),
+      );
+    } catch (e) {
+      debugPrint('AppCheck activate note: $e');
+    }
   }
 
   final config = await AppConfig.load();

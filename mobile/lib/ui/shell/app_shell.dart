@@ -25,7 +25,7 @@ import '../screens/rules_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/zone_editor_screen.dart';
 import '../theme.dart';
-import '../widgets/lookout_mark.dart';
+import '../widgets/home_title_switcher.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/status_privacy_sheet.dart';
 
@@ -99,6 +99,7 @@ class _HomeShellState extends State<HomeShell> {
   Stream<List<RollupDoc>>? _rollupsStream;
   Stream<List<RuleDoc>>? _rulesStream;
   Stream<List<ContactDoc>>? _contactsStream;
+  final Map<String, String> _homeNames = <String, String>{};
 
   @override
   void initState() {
@@ -137,6 +138,7 @@ class _HomeShellState extends State<HomeShell> {
     );
 
     _initStreams();
+    _loadHomeNames();
 
     if (!widget.isPreview) {
       widget.pushService.initForHome(
@@ -154,6 +156,21 @@ class _HomeShellState extends State<HomeShell> {
         oldWidget.demoController != widget.demoController) {
       _closeCameras();
       _initStreams();
+    }
+    if (!listEquals(oldWidget.availableHomeIds, widget.availableHomeIds) ||
+        oldWidget.demoController != widget.demoController) {
+      _loadHomeNames();
+    }
+  }
+
+  void _loadHomeNames() {
+    if (widget.isPreview || widget.availableHomeIds.length <= 1) return;
+    for (final id in widget.availableHomeIds) {
+      if (id == widget.homeId || _homeNames.containsKey(id)) continue;
+      widget.repo.fetchHomeName(id).then((name) {
+        if (!mounted || name == null) return;
+        setState(() => _homeNames[id] = name);
+      }).catchError((_) {});
     }
   }
 
@@ -266,8 +283,6 @@ class _HomeShellState extends State<HomeShell> {
           pairingService: widget.pairingService,
           userDisplayName: widget.displayName,
           userEmail: widget.userEmail,
-          availableHomeIds: widget.availableHomeIds,
-          onSelectHome: widget.onSelectHome,
           pushService: widget.pushService,
           demoController: widget.demoController,
           onSignOut: _signOut,
@@ -293,12 +308,13 @@ class _HomeShellState extends State<HomeShell> {
       extendBody: true,
       appBar: AppBar(
         titleSpacing: 18,
-        title: Row(
-          children: [
-            const LookoutMark(),
-            const SizedBox(width: 8),
-            Flexible(child: Text(home.name, overflow: TextOverflow.ellipsis)),
-          ],
+        title: HomeTitleSwitcher(
+          activeHomeId: home.id,
+          activeHomeName: home.name,
+          availableHomeIds:
+              widget.isPreview ? const [] : widget.availableHomeIds,
+          homeNames: _homeNames,
+          onSelectHome: widget.isPreview ? null : widget.onSelectHome,
         ),
         actions: [
           StatusPill(

@@ -28,6 +28,15 @@ class FirestoreRepo {
     });
   }
 
+  Future<String?> fetchHomeName(String homeId) async {
+    final snap = await _db.collection('homes').doc(homeId).get();
+    final name = snap.data()?['name'];
+    if (name is String && name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    return null;
+  }
+
   Stream<List<HomeCamera>> watchHomeCameras(String homeId) {
     return _db
         .collection('homes')
