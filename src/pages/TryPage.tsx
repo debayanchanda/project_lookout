@@ -72,7 +72,7 @@ import { testRuleAgainstEvents } from '@/rules/engine';
 import { askQuestion, summarizeDay } from '@/timeline/ask';
 import { NoteWriter } from '@/timeline/notes';
 import { formatHomeTime, homeWallClockToEpochMs } from '@/timeline/timeParse';
-import { grabFrame } from '@/vision/frameGrab';
+import { cropEncodedFrame, grabFrame } from '@/vision/frameGrab';
 import {
   createPoseRunner,
   preloadPoseModel,
@@ -418,6 +418,29 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
     return created;
   }, [config, telemetryStore]);
 
+  // Development only: `await lookoutEval.rules()` in the console scores the live rule
+  // compiler (Nano, or cloud when Strict local is off) against the eval corpus.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const w = window as unknown as { lookoutEval?: { rules: () => Promise<unknown> } };
+    w.lookoutEval = {
+      rules: async () => {
+        const { runRuleCompileEval } = await import('@/eval/ruleEval');
+        const router = getOrCreateRouter();
+        const report = await runRuleCompileEval((task, input) => router.askText(task, {
+          ...input,
+          policy: {
+            cloudFramesAllowed: false, strictLocal: strictLocalRef.current, privacy: false,
+            cloudCapReached: false, frameCapReached: false,
+          },
+        }));
+        console.info(report.markdown);
+        return report;
+      },
+    };
+    return () => { delete w.lookoutEval; };
+  }, [getOrCreateRouter]);
+
   useEffect(() => {
     routerRef.current = null;
   }, [config, telemetryStore]);
@@ -547,14 +570,15 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               telemetryStore.counters().cloud >= config.caps.demoCloudCallsPerSession,
             frameCapReached: false,
           }),
-          grabFrame: async () => {
+          grabFrame: async (request) => {
             if (!videoRef.current || videoRef.current.videoWidth === 0) return null;
             try {
-              return await grabFrame(videoRef.current, { longSide: 512, quality: 0.7 });
+              return await grabFrame(videoRef.current, { longSide: 512, quality: 0.7, focus: request?.focus });
             } catch {
               return null;
             }
           },
+          cropFrame: cropEncodedFrame,
           onSnapshot: (snap) => {
             if (!cancelled) setSnapshot(snap);
           },

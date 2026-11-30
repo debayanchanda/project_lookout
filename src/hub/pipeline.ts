@@ -49,7 +49,8 @@ import {
   computeFeatures,
   formatPoseContext,
 } from '@/vision/features';
-import { FrameRingBuffer, PrivacyModeError } from '@/vision/frameGrab';
+import { FrameRingBuffer, PrivacyModeError, type BufferedFrame, type GrabbedFrame } from '@/vision/frameGrab';
+import { FOCUS_PROMPT_NOTE, bboxToRect, focusForTarget, type FrameFocus } from '@/vision/crop';
 import { TRACK_LOST_MS, Tracker } from '@/vision/tracker';
 import { TrackingContinuity } from '@/vision/continuity';
 
@@ -78,7 +79,10 @@ export interface PipelineDeps {
   getPolicy: () => Policy;
   getTimezone?: () => string;
   privacy: PrivacyController;
-  grabFrame?: () => Promise<{ base64: string; bytes: number } | null>;
+  /** Captures the current camera image; with `focus`, a crop around the target person. */
+  grabFrame?: (request?: { focus?: FrameFocus }) => Promise<GrabbedFrame | null>;
+  /** Crops an already-buffered JPEG to a focus region; null when unsupported. */
+  cropFrame?: (base64: string, focus: FrameFocus) => Promise<GrabbedFrame | null>;
   onNoteError?: (error: unknown) => void;
   onSnapshot?: (snap: PipelineSnapshot) => void;
   onEvent?: (ev: DetectorEvent) => void;
@@ -102,6 +106,21 @@ const MAX_FEATURE_HISTORY = 150;
 const FPS_WINDOW_SIZE = 20;
 const FRAME_GRAB_INTERVAL_MS = 1800;
 const STRONG_POSE_THRESHOLD = 0.8;
+/** At most this many history images are prepared for a fall review (router samples from them). */
+const MAX_FALL_HISTORY_FRAMES = 12;
+
+/** Evenly samples `items` down to `max`, always keeping the newest `keepLatest`. */
+export function sampleHistory<T>(items: T[], max: number, keepLatest = 3): T[] {
+  if (items.length <= max) return items.slice();
+  const tail = items.slice(-Math.min(keepLatest, max));
+  const head = items.slice(0, items.length - tail.length);
+  const want = max - tail.length;
+  const picked: T[] = [];
+  for (let i = 0; i < want; i++) {
+    picked.push(head[Math.floor((i * head.length) / want)]!);
+  }
+  return [...picked, ...tail];
+}
 
 function primaryZoneName(hitZones: Zone[]): string | undefined {
   if (hitZones.length === 0) return undefined;
@@ -239,13 +258,13 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     };
   }
 
-  async function safeGrabFrameOnce(): Promise<{ base64: string; bytes: number } | null> {
+  async function safeGrabFrameOnce(focus?: FrameFocus): Promise<GrabbedFrame | null> {
     if (!deps.grabFrame || deps.privacy.active()) {
       frameRingBuffer.clear();
       return null;
     }
     try {
-      const grabbed = await deps.grabFrame();
+      const grabbed = await (focus ? deps.grabFrame({ focus }) : deps.grabFrame());
       if (!grabbed || deps.privacy.active()) {
         if (deps.privacy.active()) frameRingBuffer.clear();
         return null;
@@ -259,7 +278,26 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     }
   }
 
-  async function maybeBufferFrame(frameT: number): Promise<void> {
+  /** Focus region for a target track: its current box plus any boxes from buffered history. */
+  function focusForTrack(trackId: string, history: BufferedFrame[] = [], pad?: number): FrameFocus | undefined {
+    const boxes = history.map(f => f.boxes?.[trackId]).filter((b): b is NonNullable<typeof b> => Boolean(b));
+    const current = tracks.find(tr => tr.id === trackId);
+    if (current) boxes.push(current.bbox);
+    return focusForTarget(boxes, { trackId, ...(pad !== undefined ? { pad } : {}) });
+  }
+
+  /** Grabs a fresh image focused on `trackId` when it is visible; otherwise the full scene. */
+  async function grabForTarget(trackId: string | undefined): Promise<GrabbedFrame | null> {
+    const visible = trackId ? tracks.find(tr => tr.id === trackId && tr.lostForMs === 0) : undefined;
+    const focus = visible ? focusForTrack(visible.id) : undefined;
+    if (focus) {
+      const cropped = await safeGrabFrameOnce(focus);
+      if (cropped) return cropped;
+    }
+    return safeGrabFrameOnce();
+  }
+
+  async function maybeBufferFrame(frameT: number, visible: Track[] = []): Promise<void> {
     if (!deps.grabFrame || deps.privacy.active()) {
       if (deps.privacy.active()) frameRingBuffer.clear();
       return;
@@ -270,7 +308,8 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     const grabbed = await safeGrabFrameOnce();
     if (grabbed) {
       lastFrameGrabAt = frameT;
-      frameRingBuffer.push({ ...grabbed, t: frameT });
+      const boxes = Object.fromEntries(visible.map(tr => [tr.id, { ...tr.bbox }]));
+      frameRingBuffer.push({ ...grabbed, t: frameT, boxes });
     }
   }
 
@@ -279,6 +318,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     frames: string[],
     latestFrame: string | null,
     policy: Policy,
+    focusNote = '',
   ): Promise<void> {
     const reviewGeneration = generation;
     let verdict: FallVerdict;
@@ -286,7 +326,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       verdict = await deps.router.checkFall({
         frames,
         poseScore: ep.poseScore,
-        poseContext: ep.poseContext + ` Target track ${ep.trackId}, last hip position normalized x=${ep.lastPosition[0].toFixed(2)}, y=${ep.lastPosition[1].toFixed(2)}. Review this person only; another standing person does not prove recovery. If the target cannot be distinguished, answer unclear.`,
+        poseContext: ep.poseContext + ` Target track ${ep.trackId}, last hip position normalized x=${ep.lastPosition[0].toFixed(2)}, y=${ep.lastPosition[1].toFixed(2)}. Review this person only; another standing person does not prove recovery. If the target cannot be distinguished, answer unclear.${focusNote ? ' ' + focusNote : ''}`,
         policy,
       });
     } catch {
@@ -385,30 +425,66 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     }
 
     // Gather recent local history; the router samples at most six images for cloud review.
-    let frames: string[] = [];
+    let history: BufferedFrame[] = [];
     if (!deps.privacy.active()) {
-      frames = frameRingBuffer.getBase64Frames();
-      if (frames.length === 0) {
+      history = frameRingBuffer.getFrames();
+      if (history.length === 0) {
         const grabbed = await safeGrabFrameOnce();
         if (grabbed) {
           lastFrameGrabAt = ev.t;
           frameRingBuffer.push({ ...grabbed, t: ev.t });
-          frames = [grabbed.base64];
+          history = [{ ...grabbed, t: ev.t }];
         }
       }
     }
+    history = sampleHistory(history, MAX_FALL_HISTORY_FRAMES);
+    let frames = history.map(f => f.base64);
     // Include a current image even after pose tracking stopped seeing the person.
+    // The full-scene version is kept for the caregiver snapshot.
+    let latestScene: string | null = null;
     if (!deps.privacy.active()) {
       const current = await safeGrabFrameOnce();
-      if (current) frames = [...frames, current.base64];
+      if (current) {
+        latestScene = current.base64;
+        frames = [...frames, current.base64];
+      }
+    }
+
+    // Person-centric framing. History images share one crop (the union of the target's
+    // recent boxes, each outlined where the person was then) so motion stays comparable;
+    // the current image is cropped tightly around where the person is now.
+    // Any failed history crop keeps the full-scene history.
+    const lost = ev.type === 'tracking_lost';
+    const historyFocus = frames.length > 0 ? focusForTrack(ev.trackId, history, lost ? 0.6 : undefined) : undefined;
+    const currentFocus = lost ? historyFocus : focusForTrack(ev.trackId) ?? historyFocus;
+    let focusNote = '';
+    if (historyFocus && currentFocus && latestScene && !deps.privacy.active()) {
+      const currentCrop = await safeGrabFrameOnce(currentFocus);
+      if (currentCrop) {
+        const historyCrops = deps.cropFrame
+          ? await Promise.all(history.map(f => {
+              const box = f.boxes?.[ev.trackId];
+              const perFrame: FrameFocus = { ...historyFocus, outline: box ? bboxToRect(box) : undefined };
+              return deps.cropFrame!(f.base64, perFrame).catch(() => null);
+            }))
+          : [];
+        const allCropped = historyCrops.length === history.length && historyCrops.every(Boolean);
+        frames = allCropped
+          ? [...historyCrops.map(c => c!.base64), currentCrop.base64]
+          // No cropper: full-scene history for context, then the focused current image last.
+          : [...frames, currentCrop.base64];
+        focusNote = allCropped
+          ? FOCUS_PROMPT_NOTE
+          : 'The final image is cropped around the target person, outlined with a green box.';
+      }
     }
     if (eventGeneration !== generation || stopped) return;
     const policy = effectivePolicy();
-    const latestFrame = frames.length > 0 ? frames[frames.length - 1]! : null;
+    const latestFrame = latestScene ?? (frames.length > 0 ? frames[frames.length - 1]! : null);
 
     // Launch AI verification asynchronously so vision & Rule A never block on inference.
     const epForAi = episodeManager.get(ep.id) ?? ep;
-    trackTask(runFallAiEnrichment(epForAi, frames, latestFrame, policy));
+    trackTask(runFallAiEnrichment(epForAi, frames, latestFrame, policy, focusNote));
   }
 
   function handleBackstopEvent(
@@ -485,16 +561,19 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       trackTask(
         (async () => {
           if (deps.privacy.active()) return;
-          const buffered = frameRingBuffer.getBase64Frames();
-          let frame = buffered.length > 0 ? buffered[buffered.length - 1]! : null;
+          // A fresh image matches the triggering event; a buffered one may predate it by ~2 s.
+          const grabbed = await grabForTarget(ev.type === 'absence' ? undefined : ev.trackId);
+          let frame = grabbed?.base64 ?? null;
           if (!frame) {
-            const grabbed = await safeGrabFrameOnce();
-            frame = grabbed?.base64 ?? null;
+            const buffered = frameRingBuffer.getBase64Frames();
+            frame = buffered.length > 0 ? buffered[buffered.length - 1]! : null;
           }
           if (!frame) return;
 
           const sample = featuresByTrack[ev.trackId];
-          const poseContext = sample ? formatPoseContext(sample, ev.zone) : undefined;
+          const contextParts = [sample ? formatPoseContext(sample, ev.zone) : '', grabbed?.focus ? FOCUS_PROMPT_NOTE : '']
+            .filter(Boolean);
+          const poseContext = contextParts.length > 0 ? contextParts.join(' ') : undefined;
           const policy = effectivePolicy();
 
           for (const vq of match.visualQuestions) {
@@ -523,12 +602,12 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   async function reviewIncident(alertId:string, ev:DetectorEvent):Promise<void> {
     const epoch = generation;
     if (deps.privacy.active()) return;
-    const current = await safeGrabFrameOnce();
+    const current = await grabForTarget(ev.type === 'absence' ? undefined : ev.trackId);
     if (!current || stopped || epoch!==generation) return;
     const sample=featuresByTrack[ev.trackId];
     const question=ev.type==='help_gesture' ? 'Is the target person visibly holding a hand raised to request attention?' : ev.type==='absence' ? 'Is nobody visible in this camera view?' : 'Is the target person visibly stationary or resting?';
     const result=await deps.router.checkVisualRule({frame:current.base64,question,expectedAnswer:'yes',
-      poseContext:'CV event: '+ev.type+'. Target track '+ev.trackId+(sample?' at hip x='+sample.hipX.toFixed(2)+', y='+sample.hipY.toFixed(2):'')+'. Do not substitute another person for the target. A single image cannot confirm duration.',policy:effectivePolicy()});
+      poseContext:'CV event: '+ev.type+'. Target track '+ev.trackId+(sample?' at hip x='+sample.hipX.toFixed(2)+', y='+sample.hipY.toFixed(2):'')+'. Do not substitute another person for the target. A single image cannot confirm duration.'+(current.focus?' '+FOCUS_PROMPT_NOTE:''),policy:effectivePolicy()});
     if(stopped || epoch!==generation)return;
     await deps.repos.alerts.update(deps.homeId,alertId,{route:{steps:result.steps}});
   }
@@ -653,7 +732,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
 
     // Buffer a frame periodically while someone is visible or an episode is active.
     if (visibleTracks.length > 0 || episodeManager.getActive().length > 0) {
-      await maybeBufferFrame(frame.t);
+      await maybeBufferFrame(frame.t, visibleTracks);
     }
 
     // Track arrivals & per-track features/detectors
@@ -805,7 +884,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     // Coalesce frame ticks while a write/model request is pending; never build a 15 FPS backlog.
     if (!noteTickPending) {
       noteTickPending = true;
-      const subjects = visibleTracks.map(tr=>({trackId:tr.id,posture:featuresByTrack[tr.id]!.posture,zone:lastZoneByTrack.get(tr.id)}));
+      const subjects = visibleTracks.map(tr=>({trackId:tr.id,posture:featuresByTrack[tr.id]!.posture,zone:lastZoneByTrack.get(tr.id),focus:focusForTrack(tr.id)}));
       enqueueNote(async () => {
         await deps.noteWriter.tick(frame.t, epochMs, {
           personVisible: anyoneVisible, posture: primaryPosture, zone: primaryZone, subjects,

@@ -14,7 +14,8 @@
     "test:rules": "vitest run tests/rules.test.ts",
     "test:emulators": "npx -y firebase-tools@15.37.0 emulators:exec --project demo-lookout --only auth,firestore,storage \"npm run test:rules\"",
     "seed": "npx tsx scripts/seed.ts",
-    "test:integration": "npm --prefix functions run build && npx -y firebase-tools@15.37.0 emulators:exec --project demo-lookout --only auth,firestore,functions,storage \"vitest run tests/client-integration.test.ts\""
+    "test:integration": "npm --prefix functions run build && npx -y firebase-tools@15.37.0 emulators:exec --project demo-lookout --only auth,firestore,functions,storage \"vitest run tests/client-integration.test.ts\"",
+    "eval": "vitest run src/eval"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^0.10.22",

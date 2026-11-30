@@ -103,7 +103,8 @@ import {
 } from '@/hub/ZoneEditor';
 import { NoteWriter } from '@/timeline/notes';
 import { formatHomeTime } from '@/timeline/timeParse';
-import { grabFrame } from '@/vision/frameGrab';
+import { cropEncodedFrame, grabFrame } from '@/vision/frameGrab';
+import { FOCUS_PROMPT_NOTE } from '@/vision/crop';
 import {
   createPoseRunner,
   preloadPoseModel,
@@ -839,16 +840,16 @@ export function HubPage() {
           homeId,
           heartbeatMs: config.notes.heartbeatMin * 60_000,
           simulated: pairedHome.demo,
-          generateAiNote: async ({ posture, zone }) => {
+          generateAiNote: async ({ posture, zone, focus }) => {
             const video = videoRef.current;
             if (!video || !video.videoWidth || privacyCtrlRef.current.active()
                 || aiAvailRef.current.image !== 'ready') return null;
             const frame = await grabFrame(video, {
-              longSide: 512, quality: 0.7, privacy: privacyCtrlRef.current,
+              longSide: 512, quality: 0.7, privacy: privacyCtrlRef.current, focus,
             });
             const result = await router.writeNote({
               frame: frame.base64,
-              poseContext: `posture: ${posture}${zone ? `, zone: ${zone}` : ''}`,
+              poseContext: `posture: ${posture}${zone ? `, zone: ${zone}` : ''}${focus ? `. ${FOCUS_PROMPT_NOTE}` : ''}`,
               zone,
               policy: {
                 privacy: privacyCtrlRef.current.active(), strictLocal: strictLocalRef.current,
@@ -886,7 +887,7 @@ export function HubPage() {
             cloudCapReached: false,
             frameCapReached: false,
           }),
-          grabFrame: async () => {
+          grabFrame: async (request) => {
             if (
               !videoRef.current ||
               videoRef.current.videoWidth === 0 ||
@@ -899,11 +900,14 @@ export function HubPage() {
                 longSide: 512,
                 quality: 0.7,
                 privacy: privacyCtrlRef.current,
+                focus: request?.focus,
               });
             } catch {
               return null;
             }
           },
+          cropFrame: (base64, focus) =>
+            privacyCtrlRef.current.active() ? Promise.resolve(null) : cropEncodedFrame(base64, focus),
           onSnapshot: (snap) => {
             if (!cancelled) setSnapshot(snap);
           },

@@ -23,6 +23,7 @@ import {
   type NoteOutput,
 } from '@/types/app';
 import type { LookoutRepos } from '@/data/repos';
+import type { FrameFocus } from '@/vision/crop';
 
 const MERGE_MAX_GAP_MS = 10 * 60_000;
 const DEFAULT_HEARTBEAT_MS = 5 * 60_000;
@@ -191,6 +192,9 @@ export interface NoteWriterOptions {
     posture: Posture;
     zone?: string;
     event?: DetectorEvent;
+    trackId?: string;
+    /** Crop region around the person this note describes, when known. */
+    focus?: FrameFocus;
   }) => Promise<{
     note: NoteOutput;
     route: InferenceRoute;
@@ -205,7 +209,7 @@ export interface NoteEventOptions {
 }
 
 export interface NoteTickOptions {
-  subjects?: Array<{trackId:string;posture:Posture;zone?:string}>;
+  subjects?: Array<{trackId:string;posture:Posture;zone?:string;focus?:FrameFocus}>;
   personVisible?: boolean;
   posture?: Posture;
   zone?: string;
@@ -245,6 +249,7 @@ export class NoteWriter {
     posture: Posture,
     zone: string | undefined,
     event?: DetectorEvent,
+    subject?: { trackId?: string; focus?: FrameFocus },
   ): Promise<{
     activity: string;
     posture: Posture;
@@ -268,7 +273,11 @@ export class NoteWriter {
 
     if (!event && this.generateAiNote) {
       try {
-        const ai = await this.generateAiNote({ posture, zone, event });
+        const ai = await this.generateAiNote({
+          posture, zone, event,
+          ...(subject?.trackId ? { trackId: subject.trackId } : {}),
+          ...(subject?.focus ? { focus: subject.focus } : {}),
+        });
         if (ai) {
           const checked = crossCheckNoteWithPose(ai.note, posture);
           return {
@@ -462,10 +471,11 @@ export class NoteWriter {
         if (opts.subjects?.length) {
           let lastId: string | null = null;
           for (const subject of opts.subjects) {
-            // Full-frame AI descriptions cannot safely be assigned to one of several people.
-            const draft = opts.subjects.length > 1
+            // Full-frame AI descriptions cannot safely be assigned to one of several people;
+            // a crop focused on (and outlining) this person can.
+            const draft = opts.subjects.length > 1 && !subject.focus
               ? {...poseOnlyNoteDraft(subject.posture, subject.zone),posture:subject.posture,source:'pose_only' as const}
-              : await this.buildDraft(subject.posture, subject.zone);
+              : await this.buildDraft(subject.posture, subject.zone, undefined, subject);
             lastId = await this.writeOrMerge(epochMs,{...draft,zone:subject.zone,trackId:subject.trackId});
           }
           return lastId;
