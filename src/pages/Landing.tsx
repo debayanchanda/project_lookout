@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, Play, Menu, X } from 'lucide-react';
+import { Play, Menu, X } from 'lucide-react';
 import { Disclaimer } from '@/ui';
+import { LookoutMark, LookoutWordmark } from '@/ui/LookoutBrand';
 
 export function Landing() {
   const navigate = useNavigate();
@@ -9,7 +10,10 @@ export function Landing() {
   const links = <><Link to="/demo">Guided demo</Link><a href="#how-it-works">How it works</a><a href="#about">About</a><Link to="/signin" className="font-semibold text-teal-800">Sign in</Link></>;
   return <div className="min-h-screen bg-[#faf7f1] text-slate-900">
     <header className="border-b border-slate-200"><div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-      <Link to="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight"><Eye className="text-teal-800" size={27}/>Lookout</Link>
+      <Link to="/" className="flex min-h-11 items-center gap-2.5">
+        <LookoutMark />
+        <LookoutWordmark width={106} />
+      </Link>
       <nav aria-label="Primary navigation" className="hidden items-center gap-8 text-sm text-slate-600 md:flex">{links}</nav>
       <button className="p-2 md:hidden" aria-label={menu?'Close navigation menu':'Open navigation menu'} aria-expanded={menu} onClick={()=>setMenu(!menu)}>{menu?<X/>:<Menu/>}</button>
     </div>{menu&&<nav className="flex flex-col gap-5 border-t border-slate-200 px-6 py-5 md:hidden">{links}</nav>}</header>
@@ -37,6 +41,9 @@ export function Landing() {
       </div></section>
       <section id="about" className="mx-auto grid max-w-7xl gap-8 px-6 py-16 md:grid-cols-2"><div><h2 className="text-2xl font-semibold">Built to be understood.</h2><p className="mt-4 max-w-lg leading-relaxed text-slate-600">Lookout is an open-source family safety project. Explore the demo, inspect the decisions, and help us test where it succeeds and where it needs work.</p><a href="https://github.com/debayanchanda/project_lookout" className="mt-5 inline-block font-medium text-teal-800 underline underline-offset-4">Meet the contributors and explore the source</a></div><div className="md:pl-12"><h3 className="font-semibold">Ready to try it at home?</h3><p className="mt-3 leading-relaxed text-slate-600">Sign in, create a home, then pair the browser that will run your camera.</p><Link to="/signin" className="mt-5 inline-flex rounded-lg border border-slate-300 px-5 py-3 font-semibold">Set up a real home</Link><Link to="/home/demo" className="ml-5 inline-block text-sm text-slate-600 underline">Preview the caregiver portal</Link></div></section>
     </main>
-    <footer className="border-t border-slate-200 px-6 py-7"><div className="mx-auto max-w-7xl"><Disclaimer/><div className="mt-5 flex justify-between text-sm text-slate-500"><span>Lookout</span><span>AGPL-3.0</span></div></div></footer>
+    <footer className="border-t border-slate-200 px-6 py-7"><div className="mx-auto max-w-7xl"><Disclaimer/><div className="mt-5 flex items-center justify-between text-sm text-slate-500">
+      <div className="flex items-center gap-2"><LookoutMark size={22} /><LookoutWordmark width={75} /></div>
+      <span>AGPL-3.0</span>
+    </div></div></footer>
   </div>;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MousePointer2, Pause, Play, RotateCcw, ShieldCheck, ArrowRight } from 'lucide-react';
+import { MousePointer2, Pause, Play, RotateCcw, ArrowRight } from 'lucide-react';
+import { LookoutMark, LookoutWordmark } from '@/ui/LookoutBrand';
 import './walkthrough.css';
 import { DEMO_BED_POINTS } from '@/vision/source';
 
@@ -29,6 +30,7 @@ export interface GuidedTourProps {
   ready:boolean; error:string|null; hasAlert:boolean; clipEnded:boolean;
   run:(action:TourAction)=>void|Promise<void>;
   onPlayback:(playing:boolean, action:TourAction|undefined)=>void;
+  onStartGesture?:()=>void;
   onRestart:()=>void; onTakeControl:()=>void;
 }
 
@@ -83,9 +85,30 @@ export function GuidedTour(props:GuidedTourProps) {
   return <>
     <header data-guide-control className="sticky top-0 z-[90] border-b border-[#E5E1D8] bg-white shadow-sm">
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-3">
-        <Link to="/" className="flex items-center gap-2 font-bold text-slate-900"><ShieldCheck className="text-teal-800" size={23}/>Lookout <span className="ml-2 border-l border-stone-300 pl-3 text-sm font-normal text-slate-500">Guided demo</span></Link>
+        <Link to="/" className="flex items-center gap-2 font-bold text-slate-900">
+          <LookoutMark size={24} />
+          <LookoutWordmark width={72} />
+          <span className="ml-2 border-l border-stone-300 pl-3 text-sm font-normal text-slate-500">Guided demo</span>
+        </Link>
         <div className="flex items-center gap-2">
-          {!complete && <button data-guide-control onClick={()=>setPlaying(!playing)} disabled={!!problem} className="flex items-center gap-2 rounded-lg border border-stone-300 px-3 py-2 text-sm font-semibold disabled:opacity-40">{playing?<Pause size={16}/>:<Play size={16}/>}<span>{playing?'Pause':'Play demo'}</span></button>}
+          {!complete && (
+            <button
+              data-guide-control
+              onClick={() => {
+                if (!playing) props.onStartGesture?.();
+                setPlaying(!playing);
+              }}
+              disabled={!!problem}
+              className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold disabled:opacity-40 ${
+                playing
+                  ? 'border-stone-300 text-slate-900 hover:bg-stone-50'
+                  : 'border-teal-700 bg-teal-700 text-white hover:bg-teal-800'
+              }`}
+            >
+              {playing ? <Pause size={16} /> : <Play size={16} />}
+              <span>{playing ? 'Pause' : 'Play demo'}</span>
+            </button>
+          )}
           <button data-guide-control onClick={props.onRestart} className="flex items-center gap-2 px-3 py-2 text-sm font-semibold"><RotateCcw size={16}/><span className="hidden sm:inline">Restart</span></button>
           <button data-guide-control onClick={props.onTakeControl} className="flex items-center gap-2 rounded-lg bg-teal-800 px-4 py-2.5 text-sm font-semibold text-white">Try it yourself<ArrowRight size={16}/></button>
         </div>

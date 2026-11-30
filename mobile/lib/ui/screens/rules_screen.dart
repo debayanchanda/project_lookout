@@ -18,6 +18,7 @@ class RulesScreen extends StatelessWidget {
     this.syncedRules = const [],
     this.standalonePreview = false,
     this.onCreateRuleTap,
+    this.onEditZonesTap,
   });
 
   final RuleCompiler compiler;
@@ -26,6 +27,7 @@ class RulesScreen extends StatelessWidget {
   final List<RuleDoc> syncedRules;
   final bool standalonePreview;
   final VoidCallback? onCreateRuleTap;
+  final VoidCallback? onEditZonesTap;
 
   Future<void> _openStandaloneComposer(BuildContext context) async {
     await Navigator.of(context).push<CompiledRuleResult>(
@@ -135,6 +137,23 @@ class RulesScreen extends StatelessWidget {
                     icon: const Icon(Icons.auto_awesome_rounded, size: 18),
                     label: const Text('Create a Plain-English Rule'),
                   ),
+                  if (onEditZonesTap != null) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: onEditZonesTap,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.35),
+                        ),
+                        minimumSize: const Size(double.infinity, 44),
+                      ),
+                      icon: const Icon(Icons.grid_view_rounded, size: 17),
+                      label: Text(
+                        'Edit Room Zones (${home?.zones.length ?? 0})',
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

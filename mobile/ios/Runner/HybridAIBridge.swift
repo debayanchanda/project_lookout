@@ -73,6 +73,25 @@ final class HybridAIBridge: NSObject {
         )
         DispatchQueue.main.async { result(payload) }
       }
+    case "detectZones":
+      guard let args = call.arguments as? [String: Any],
+            let typedData = args["imageBytes"] as? FlutterStandardTypedData else {
+        result(Self.errorRulePayload("Missing image bytes", reason: "unclear", source: "in_cloud"))
+        return
+      }
+      let mimeType = (args["mimeType"] as? String) ?? "image/jpeg"
+      let prompt = (args["prompt"] as? String) ?? ""
+      let cloudModel = (args["cloudModel"] as? String) ?? "gemini-2.5-flash"
+
+      Task {
+        let payload = await executeDetectZones(
+          imageData: typedData.data,
+          mimeType: mimeType,
+          prompt: prompt,
+          cloudModel: cloudModel
+        )
+        DispatchQueue.main.async { result(payload) }
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -273,6 +292,48 @@ final class HybridAIBridge: NSObject {
         ? "too_long"
         : "no_on_device"
       return Self.errorAskPayload(msg, reason: reason, latencyMs: latencyMs, source: mode == "only_in_cloud" ? "in_cloud" : "on_device")
+    }
+  }
+
+  // MARK: - Room Zone Auto-Detection (via FirebaseAILogic Multimodal)
+
+  private func executeDetectZones(
+    imageData: Data,
+    mimeType: String,
+    prompt: String,
+    cloudModel: String
+  ) async -> [String: Any] {
+    let start = Date()
+    do {
+      let model = FirebaseAI.firebaseAI(backend: .googleAI()).generativeModel(
+        modelName: cloudModel,
+        generationConfig: GenerationConfig(
+          temperature: 0.1,
+          responseMIMEType: "application/json"
+        )
+      )
+      let response = try await model.generateContent(
+        InlineDataPart(data: imageData, mimeType: mimeType),
+        prompt
+      )
+      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+      return [
+        "ok": true,
+        "rawJson": response.text ?? "",
+        "source": "in_cloud",
+        "latencyMs": latencyMs,
+        "modelName": cloudModel,
+        "escalationReason": "no_on_device",
+        "error": NSNull(),
+      ]
+    } catch {
+      let latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+      return Self.errorRulePayload(
+        error.localizedDescription,
+        reason: "no_on_device",
+        latencyMs: latencyMs,
+        source: "in_cloud"
+      )
     }
   }
 

@@ -42,6 +42,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
+      icon: '/brand/lookout-icon.png',
       tag,
       renotify: kind === 'alert',
       silent: kind === 'alert_update' || severity === 'info',

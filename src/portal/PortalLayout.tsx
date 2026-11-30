@@ -11,13 +11,13 @@ import {
   Monitor,
   Play,
   Settings,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
 import type { HybridRouter } from '@/ai/router';
 import type { LookoutRepos } from '@/data/repos';
 import { formatHomeTime } from '@/timeline/timeParse';
 import { Disclaimer, StatusPill } from '@/ui';
+import { LookoutMark, LookoutWordmark } from '@/ui/LookoutBrand';
 import { PortalSessionProvider, usePortalSession } from './usePortalSession';
 
 export interface PortalLayoutProps {
@@ -86,10 +86,8 @@ function PortalShell({ children }: { children?: ReactNode }) {
             to="/"
             className="inline-flex items-center gap-2.5 text-[#171C26] hover:opacity-90"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#99D5C9] bg-[#E6F4F1] text-[#0F766E]">
-              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <span className="font-bold tracking-tight text-base">Lookout</span>
+            <LookoutMark tiled size={36} />
+            <LookoutWordmark width={82} />
           </Link>
         </div>
 
@@ -176,10 +174,10 @@ function PortalShell({ children }: { children?: ReactNode }) {
             <div className="flex min-w-0 items-center gap-2.5">
               <Link
                 to={base}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#99D5C9] bg-[#E6F4F1] text-[#0F766E] lg:hidden"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl lg:hidden"
                 aria-label="Lookout dashboard"
               >
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                <LookoutMark tiled size={36} />
               </Link>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">

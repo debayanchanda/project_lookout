@@ -3,6 +3,7 @@ import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Landing } from '@/pages/Landing';
 import { Disclaimer } from '@/ui/Disclaimer';
+import { LookoutMark } from '@/ui/LookoutBrand';
 
 const DemoPage = lazy(() => import('@/demo/DemoPage'));
 const TryPage = lazy(() => import('@/pages/TryPage'));
@@ -29,7 +30,10 @@ function RouteLoading() {
       aria-live="polite"
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F8F7F4] px-4 text-[#171C26]"
     >
-      <div className="h-9 w-9 animate-spin rounded-full border-3 border-[#E5E1D8] border-t-[#0F766E]" />
+      <div className="relative grid size-12 place-items-center">
+        <div className="absolute inset-0 rounded-full border-2 border-[#E5E1D8] border-t-[#103B29] motion-safe:animate-spin" />
+        <LookoutMark size={24} />
+      </div>
       <p className="text-sm font-medium text-[#525D70]">Loading Lookout…</p>
     </div>
   );

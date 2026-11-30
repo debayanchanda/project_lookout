@@ -18,6 +18,7 @@ import { LOCAL_DEMO_UID } from '@/data/auth';
 import { firebaseConfigured } from '@/data/firebase';
 import { timestampToMs, firestoreRepos } from '@/data/repos';
 import { Toast, ZoneOverlay } from '@/ui';
+import { LookoutMark } from '@/ui/LookoutBrand';
 
 export const HUB_SNAPSHOT_SESSION_KEY = 'lookout_hub_snapshot';
 
@@ -257,7 +258,8 @@ export function ZoneEditor({
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+              {!embedded && <LookoutMark size={26} />}
               Room zone editor
             </h1>
             <p className="mt-1 text-sm text-[#525D70]">
@@ -398,7 +400,7 @@ export function ZoneEditor({
                     draggable={false}
                     onError={() => setImgFailed(true)}
                     onLoad={e => { const img = e.currentTarget; if (img.naturalHeight) setSnapshotAspect(img.naturalWidth / img.naturalHeight); }}
-                    className="h-full w-full object-contain opacity-80"
+                    className="h-full w-full object-fill opacity-90"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-[#0F1726] text-xs text-slate-400">
@@ -432,6 +434,19 @@ export function ZoneEditor({
                 <MapPin className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
                 <span>Configured zones ({zones.length})</span>
               </h2>
+              {zones.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZones([]);
+                    setActiveZoneId(null);
+                    setEditingZoneId(null);
+                  }}
+                  className="text-xs font-semibold text-rose-700 hover:underline"
+                >
+                  Clear all
+                </button>
+              )}
             </div>
 
             {zones.length === 0 ? (

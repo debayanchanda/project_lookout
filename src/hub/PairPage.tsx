@@ -9,7 +9,6 @@ import {
   Loader2,
   Monitor,
   Plus,
-  ShieldCheck,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
@@ -24,6 +23,7 @@ import { firebaseConfigured } from '@/data/firebase';
 import { firestoreRepos, type WithId } from '@/data/repos';
 import { ensureDemoHome } from '@/demo/seed';
 import { Disclaimer } from '@/ui';
+import { LookoutMark } from '@/ui/LookoutBrand';
 
 export const HUB_ACTIVE_HOME_STORAGE_KEY = 'lookout_hub_active_home';
 
@@ -367,9 +367,7 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
               to="/"
               className="inline-flex min-h-[44px] items-center gap-2 font-bold tracking-tight text-[#171C26]"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F766E] text-white">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <LookoutMark tiled />
               <span>Lookout Home Hub</span>
             </Link>
             <Link

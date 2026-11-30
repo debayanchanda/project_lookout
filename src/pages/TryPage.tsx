@@ -22,7 +22,6 @@ import {
   MessageSquare,
   Play,
   RotateCcw,
-  ShieldCheck,
   Sparkles,
   Terminal,
   Upload,
@@ -67,6 +66,7 @@ import {
 import { AreaPanel } from '@/ui/AreaPanel';
 import { ZoneShapeEditor } from '@/ui/ZoneShapeEditor';
 import { ActivityFeed } from '@/ui/ActivityFeed';
+import { LookoutMark } from '@/ui/LookoutBrand';
 import { compileRule } from '@/rules/compile';
 import { testRuleAgainstEvents } from '@/rules/engine';
 import { askQuestion, summarizeDay } from '@/timeline/ask';
@@ -281,7 +281,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const [areaName, setAreaName] = useState('');
   const [areaType, setAreaType] = useState<Zone['type']>('normal');
   const [videoAspect, setVideoAspect] = useState(16 / 9);
-  useEffect(() => { setOutlineEdit(null); setDrawingArea(false); setAreaPoints([]); setPreviewId(null); setIncidentNotice(null); setIncidentMedia({}); setClipSeconds(0); setSnapshot(null); setRecentEvents([]); setRules([]); setAskTurns([]); setTraceEntries([]); sceneStartedAtRef.current = Date.now(); }, [sceneKey, runNonce]);
+  useEffect(() => { setOutlineEdit(null); setDrawingArea(false); setAreaPoints([]); setPreviewId(null); setIncidentNotice(null); setIncidentMedia({}); setClipSeconds(0); setClipDuration(0); setSnapshot(null); setRecentEvents([]); setRules([]); setAskTurns([]); setTraceEntries([]); sceneStartedAtRef.current = Date.now(); }, [sceneKey, runNonce]);
   const saveArea = () => {
     if (areaPoints.length < 3 || !areaName.trim()) return;
     setZones([...zones, { id: crypto.randomUUID(), name: areaName.trim(), type: areaType, points: areaPoints }]);
@@ -489,6 +489,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
         }
         sourceHandleRef.current = handle;
         if (sourceTab !== 'webcam') { videoEl.pause(); videoEl.currentTime = 0; }
+        if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
+          setClipDuration(videoEl.duration);
+        }
 
         const stream = createFrameStream();
         frameStreamRef.current = stream;
@@ -917,7 +920,26 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
       </SetupDialog>}
       {guidedMode ? <GuidedTour key={tourKey} strictLocal={strictLocal} ready={tourReady} error={sourceError} hasAlert={alerts.length>0} clipEnded={playbackState==="ended"}
         run={runTourAction} onRestart={restartTour}
-        onTakeControl={()=>{videoRef.current?.pause();setGuidedMode(false);setTourPlaying(false);}}
+        onStartGesture={() => {
+          const v = videoRef.current;
+          if (!v || sourceTab === 'webcam' || !v.paused || v.currentTime > 0) return;
+          v.muted = true;
+          void v.play().then(() => {
+            v.pause();
+            v.currentTime = 0;
+          }).catch(() => {});
+        }}
+        onTakeControl={() => {
+          setGuidedMode(false);
+          setTourPlaying(false);
+          const v = videoRef.current;
+          if (v && sourceTab !== 'webcam' && v.currentTime === 0 && alerts.length === 0) {
+            v.muted = true;
+            void v.play().catch(() => {});
+          } else {
+            v?.pause();
+          }
+        }}
         onPlayback={(playing,action)=>{setTourPlaying(playing);if(playing && action==="watch") void videoRef.current?.play().catch(e=>setSourceError(String(e)));else videoRef.current?.pause();}}/> : <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
@@ -925,9 +947,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               to="/"
               className="inline-flex min-h-[44px] items-center gap-2 font-bold tracking-tight text-[#171C26]"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F766E] text-white">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <LookoutMark tiled />
               <span>Lookout Sandbox</span>
             </Link>
 
@@ -1136,20 +1156,46 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                     {strictLocal ? 'Images stay local' : 'Cloud image review enabled'}
                   </span>
                 </div>
-                <button type="button" onClick={()=>{const v=videoRef.current;if(!v)return;if(v.paused)void v.play().catch(()=>setSourceError("Playback could not start."));else v.pause();}} className="rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold">{playbackState === "playing" ? "Pause playback" : "Resume playback"}</button>
+                {guidedMode ? (
+                  <span className="rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-300">
+                    Guided demo controls playback
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = videoRef.current;
+                      if (!v) return;
+                      if (v.paused || v.ended) {
+                        if (v.ended) v.currentTime = 0;
+                        v.muted = true;
+                        void v.play().catch(() => setSourceError('Playback could not start.'));
+                      } else {
+                        v.pause();
+                      }
+                    }}
+                    className="rounded-lg bg-white/15 px-3 py-2 text-xs font-semibold"
+                  >
+                    {playbackState === 'playing' ? 'Pause playback' : 'Resume playback'}
+                  </button>
+                )}
               </div>
 
               {/* Video + Canvas + Zones */}
               <div className="relative w-full bg-[#0B111B]" style={{ aspectRatio: videoAspect }}>
                 <video
                   ref={videoRef}
-                  controls={sourceTab !== 'webcam' && !drawingArea}
+                  controls={sourceTab !== 'webcam' && !drawingArea && !guidedMode}
                   onTimeUpdate={e => {setClipSeconds(e.currentTarget.currentTime); if(Number.isFinite(e.currentTarget.duration)) setClipDuration(e.currentTarget.duration);}}
                   onPlay={() => setPlaybackState('playing')}
                   onPause={() => setPlaybackState('paused')}
                   onEnded={() => setPlaybackState('ended')}
                   onSeeking={() => { pipelineRef.current?.resetTracking?.(); setSnapshot(null); }}
-                  onLoadedMetadata={e => { const v=e.currentTarget; if(v.videoWidth && v.videoHeight) setVideoAspect(v.videoWidth / v.videoHeight); }}
+                  onLoadedMetadata={e => {
+                    const v = e.currentTarget;
+                    if (v.videoWidth && v.videoHeight) setVideoAspect(v.videoWidth / v.videoHeight);
+                    if (Number.isFinite(v.duration) && v.duration > 0) setClipDuration(v.duration);
+                  }}
                   muted
                   playsInline
                   className="h-full w-full object-contain"

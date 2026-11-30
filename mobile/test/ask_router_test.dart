@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lookout_mobile/ai/ask_context.dart';
 import 'package:lookout_mobile/ai/ask_router.dart';
@@ -68,6 +69,22 @@ class _FakeBridge implements HybridAiPort {
       ok: true,
       rawJson: '{}',
       source: 'on_device',
+      latencyMs: 200,
+    );
+  }
+
+  @override
+  Future<RuleCompileBridgeResult> detectZones({
+    required Uint8List imageBytes,
+    String mimeType = 'image/jpeg',
+    required String prompt,
+    required String cloudModel,
+    int timeoutMs = 20000,
+  }) async {
+    return const RuleCompileBridgeResult(
+      ok: true,
+      rawJson: '{"zones":[]}',
+      source: 'in_cloud',
       latencyMs: 200,
     );
   }

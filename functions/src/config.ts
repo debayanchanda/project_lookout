@@ -12,7 +12,7 @@ export const REGION = 'us-central1' as const;
 
 export const CALLABLE_OPTS = {
   region: REGION,
-  enforceAppCheck: true,
+  enforceAppCheck: !(process.env.FUNCTIONS_EMULATOR === 'true' && process.env.GCLOUD_PROJECT === 'demo-lookout'),
 } as const;
 
 export const TELEGRAM_ENABLED = process.env.ENABLE_TELEGRAM === 'true';
