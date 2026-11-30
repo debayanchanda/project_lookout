@@ -1,3 +1,5 @@
+import { AutoZones } from '@/ui/AutoZones';
+import { ZoneShapeEditor } from '@/ui/ZoneShapeEditor';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -14,7 +16,7 @@ import {
 import type { Zone, ZoneType } from '@contract/types';
 import { LOCAL_DEMO_UID } from '@/data/auth';
 import { firebaseConfigured } from '@/data/firebase';
-import { firestoreRepos } from '@/data/repos';
+import { timestampToMs, firestoreRepos } from '@/data/repos';
 import { Toast, ZoneOverlay } from '@/ui';
 
 export const HUB_SNAPSHOT_SESSION_KEY = 'lookout_hub_snapshot';
@@ -100,6 +102,9 @@ export function ZoneEditor({
   const homeId = homeIdProp ?? locState?.homeId ?? readActiveHubHomeId();
 
 
+  const [cloudAllowed,setCloudAllowed]=useState(false);
+  const [strictLocal,setStrictLocal]=useState(true);
+  const [privacyUntil,setPrivacyUntil]=useState<number|null>(null);
   const [zones, setZones] = useState<Zone[]>(() => {
     if (initialZones) return initialZones;
     if (locState?.zones) return locState.zones;
@@ -111,11 +116,13 @@ export function ZoneEditor({
   const [zoneType, setZoneType] = useState<ZoneType>('normal');
   const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
   const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+  const [outlineZone, setOutlineZone] = useState<Zone | null>(null);
   const [editName, setEditName] = useState('');
   const [editType, setEditType] = useState<ZoneType>('normal');
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
+  const [snapshotAspect, setSnapshotAspect] = useState(16 / 9);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -123,33 +130,24 @@ export function ZoneEditor({
     if (snapshotUrlProp) return snapshotUrlProp;
     if (locState?.snapshotUrl) return locState.snapshotUrl;
     try {
-      const fromSession = sessionStorage.getItem(HUB_SNAPSHOT_SESSION_KEY);
+      const fromSession = sessionStorage.getItem(`${HUB_SNAPSHOT_SESSION_KEY}_${homeId}`);
       if (fromSession) return fromSession;
     } catch {
       // ignore
     }
-    return '/demos/sample.jpg';
-  }, [snapshotUrlProp, locState?.snapshotUrl]);
+    return '';
+  }, [snapshotUrlProp, locState?.snapshotUrl, homeId]);
 
   // If standalone & Firebase is configured, try loading saved home zones from Firestore
   useEffect(() => {
-    if (initialZones || locState?.zones) return;
     if (!firebaseConfigured || homeId === 'demo-local-home') return;
 
-    let active = true;
-    void firestoreRepos.homes
-      .get(homeId)
-      .then((home) => {
-        if (active && home && Array.isArray(home.zones) && home.zones.length > 0) {
-          setZones(home.zones);
-        }
-      })
-      .catch(() => {
-        // Keep local/default zones
-      });
-    return () => {
-      active = false;
-    };
+    return firestoreRepos.homes.watch(homeId, (home) => {
+      setCloudAllowed(home?.settings.cloudFramesAllowed ?? false);
+      setStrictLocal(home?.settings.strictLocal ?? true);
+      setPrivacyUntil(timestampToMs(home?.privacyUntil) ?? null);
+      if (home && !initialZones && !locState?.zones) setZones(home.zones ?? []);
+    });
   }, [homeId, initialZones, locState?.zones]);
 
   const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -254,6 +252,7 @@ export function ZoneEditor({
 
   return (
     <div className={embedded ? 'space-y-5' : 'min-h-screen bg-[#F8F7F4] text-[#171C26]'}>
+      {outlineZone && <ZoneShapeEditor key={outlineZone.id} zone={outlineZone} image={privacyUntil && privacyUntil > Date.now() ? '' : resolvedSnapshotUrl} onCancel={() => setOutlineZone(null)} onSave={updated => {setZones(z => z.map(item => item.id === updated.id ? updated : item));setOutlineZone(null);}}/>}
       <div className={embedded ? '' : 'mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8'}>
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -303,6 +302,7 @@ export function ZoneEditor({
         <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           {/* Left: Interactive Canvas */}
           <div className="space-y-4">
+            <AutoZones getFrame={async()=>privacyUntil && privacyUntil>Date.now()?null:resolvedSnapshotUrl||null} privacy={!!privacyUntil && privacyUntil>Date.now()} onApply={items=>setZones(z=>[...z,...items].slice(0,16))} strictLocal={strictLocal} cloudAllowed={cloudAllowed} homeId={homeId==='demo-local-home'?undefined:homeId}/>
             {/* Drawing Controls */}
             <div className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -388,7 +388,8 @@ export function ZoneEditor({
                 aria-label="Room snapshot polygon drawing canvas. Click to place vertices and double-click to close polygon."
                 onClick={handleStageClick}
                 onDoubleClick={handleStageDoubleClick}
-                className="relative aspect-video w-full cursor-crosshair select-none overflow-hidden bg-[#0B111B]"
+                className="relative w-full cursor-crosshair select-none overflow-hidden bg-[#0B111B]"
+                style={{ aspectRatio: snapshotAspect }}
               >
                 {!imgFailed ? (
                   <img
@@ -396,7 +397,8 @@ export function ZoneEditor({
                     alt="Room snapshot for zone drawing"
                     draggable={false}
                     onError={() => setImgFailed(true)}
-                    className="h-full w-full object-cover opacity-80"
+                    onLoad={e => { const img = e.currentTarget; if (img.naturalHeight) setSnapshotAspect(img.naturalWidth / img.naturalHeight); }}
+                    className="h-full w-full object-contain opacity-80"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-[#0F1726] text-xs text-slate-400">
@@ -512,6 +514,7 @@ export function ZoneEditor({
                             className="flex items-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            <button type="button" onClick={() => setOutlineZone(zone)} className="inline-flex min-h-[44px] items-center rounded-xl bg-teal-800 px-3 text-xs font-semibold text-white">Adjust outline</button>
                             <button
                               type="button"
                               onClick={() => startRename(zone)}

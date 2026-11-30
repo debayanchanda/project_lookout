@@ -47,7 +47,7 @@ const TEXT_EXPECTED_OUTPUTS: LanguageModelExpected[] = [
   { type: 'text', languages: ['en'] },
 ];
 
-function getGlobalLanguageModel(): GlobalLanguageModel | undefined {
+export function getGlobalLanguageModel(): GlobalLanguageModel | undefined {
   const g = globalThis as unknown as { LanguageModel?: GlobalLanguageModel };
   return g.LanguageModel;
 }
@@ -89,7 +89,7 @@ async function safeCheck(
     return 'unavailable';
   }
   try {
-    const raw = await lm.availability({ expectedInputs });
+    const raw = await lm.availability({ expectedInputs, expectedOutputs: TEXT_EXPECTED_OUTPUTS });
     return normalizeRawAvailability(raw);
   } catch {
     return 'unavailable';

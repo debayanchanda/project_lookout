@@ -26,18 +26,18 @@ const ZONE_STYLES: Record<
     pillClass: 'border-teal-400/70 bg-[#0B111B]/85 text-teal-200',
   },
   bed: {
-    fill: 'rgba(79, 70, 229, 0.20)',
-    stroke: '#818CF8',
+    fill: 'rgba(15, 118, 110, 0.20)',
+    stroke: '#5EEAD4',
     dashArray: '2.5 1.5',
     tagLabel: 'Bed',
-    pillClass: 'border-indigo-400/70 bg-[#0B111B]/85 text-indigo-200',
+    pillClass: 'border-teal-400/70 bg-[#0B111B]/85 text-teal-200',
   },
   sofa: {
-    fill: 'rgba(99, 102, 241, 0.20)',
-    stroke: '#A5B4FC',
+    fill: 'rgba(15, 118, 110, 0.20)',
+    stroke: '#5EEAD4',
     dashArray: '2.5 1.5',
     tagLabel: 'Sofa',
-    pillClass: 'border-indigo-300/70 bg-[#0B111B]/85 text-indigo-200',
+    pillClass: 'border-teal-300/70 bg-[#0B111B]/85 text-teal-200',
   },
   ignore: {
     fill: 'rgba(100, 116, 139, 0.24)',
@@ -47,11 +47,11 @@ const ZONE_STYLES: Record<
     pillClass: 'border-slate-400/70 bg-[#0B111B]/85 text-slate-200',
   },
   exit: {
-    fill: 'rgba(217, 119, 6, 0.20)',
-    stroke: '#FBBF24',
+    fill: 'rgba(29, 78, 216, 0.20)',
+    stroke: '#93C5FD',
     dashArray: '4 1.5',
     tagLabel: 'Exit',
-    pillClass: 'border-amber-400/70 bg-[#0B111B]/85 text-amber-200',
+    pillClass: 'border-blue-400/70 bg-[#0B111B]/85 text-blue-200',
   },
 };
 

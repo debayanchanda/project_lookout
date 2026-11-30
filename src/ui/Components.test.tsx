@@ -83,7 +83,7 @@ describe('Shared UI component library', () => {
     }
   });
 
-  it('TelemetryBar displays Video bytes to cloud: 0 B and toggles Hybrid / Strict local AI', () => {
+  it('TelemetryBar keeps attempt totals without byte counters and toggles AI mode', () => {
     const onToggle = vi.fn();
     render(
       <TelemetryBar
@@ -110,9 +110,10 @@ describe('Shared UI component library', () => {
       />,
     );
 
-    expect(screen.getByText(/Video bytes to cloud:/i)).toBeInTheDocument();
-    expect(screen.getByText('0 B')).toBeInTheDocument();
-    expect(screen.getByText('15 KB')).toBeInTheDocument();
+    expect(screen.queryByText(/bytes to cloud/i)).not.toBeInTheDocument();
+    expect(screen.getByText('On-device attempts')).toBeInTheDocument();
+    expect(screen.getByText('Cloud attempts')).toBeInTheDocument();
+    expect(screen.queryByText('15 KB')).not.toBeInTheDocument();
     expect(screen.getByText('On-device · Gemini Nano')).toBeInTheDocument();
 
     const strictBtn = screen.getByRole('radio', { name: /strict local ai/i });

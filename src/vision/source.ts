@@ -21,9 +21,10 @@ export const DEMO_CLIPS: DemoClip[] = [
 ];
 
 /** Areas matched to each research camera, never reused for personal footage. */
+export const DEMO_BED_POINTS: [number, number][] = [[.20,.36],[.58,.36],[.60,.60],[.14,.60]];
 export const DEMO_SCENE_ZONES: import('@contract/types').Zone[] = [
   { id: 'research-room', name: 'Room', type: 'normal', points: [[0,0],[1,0],[1,1],[0,1]] },
-  { id: 'research-bed', name: 'Bed', type: 'bed', points: [[.12,.32],[.70,.32],[.70,.62],[.12,.62]] },
+  { id: 'research-bed', name: 'Bed', type: 'bed', points: DEMO_BED_POINTS },
 ];
 export function demoZonesForClip(id: string): import('@contract/types').Zone[] {
   return id === 'daily-activity' ? [
@@ -316,9 +317,13 @@ export async function openSource(
         throw new Error('Webcam access (getUserMedia) is not available in this browser.');
       }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...(typeof arg === 'string' && arg ? { deviceId: { exact: arg } } : {}) },
         audio: false,
       });
+      if (!ownsVideo()) {
+        stream.getTracks().forEach(track => track.stop());
+        throw new Error('Camera source changed while permission was pending.');
+      }
       video.srcObject = stream;
       video.muted = true;
       video.playsInline = true;

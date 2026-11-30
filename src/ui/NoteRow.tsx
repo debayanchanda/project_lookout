@@ -17,6 +17,7 @@ import { RouteBadge } from './RouteBadge';
 export interface NoteRowProps {
   note: NoteDoc & { id?: string };
   tz?: string;
+  timeLabel?: string;
   highlighted?: boolean;
   defaultExpanded?: boolean;
   thumbnailUrl?: string | null;
@@ -52,6 +53,7 @@ const CONCERN_CONFIG: Record<
 export function NoteRow({
   note,
   tz = 'UTC',
+  timeLabel,
   highlighted = false,
   defaultExpanded = false,
   thumbnailUrl,
@@ -86,6 +88,7 @@ export function NoteRow({
         className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left"
       >
         <div className="flex flex-wrap items-center gap-2 text-sm">
+          {note.trackId && <span className="text-xs text-slate-500">Person {note.trackId.toUpperCase()}</span>}
           {expanded ? (
             <ChevronDown className="h-4 w-4 shrink-0 text-[#525D70]" aria-hidden="true" />
           ) : (
@@ -94,7 +97,7 @@ export function NoteRow({
 
           <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#171C26]">
             <Clock className="h-3.5 w-3.5 shrink-0 text-[#525D70]" aria-hidden="true" />
-            <span>{timeRange}</span>
+            <span>{timeLabel ?? timeRange}</span>
           </span>
 
           {zoneLabel && (
@@ -139,7 +142,7 @@ export function NoteRow({
               </span>
             )}
             {note.simulated && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-medium text-indigo-900">
+              <span className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 font-medium text-blue-900">
                 <FlaskConical className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>Simulated demo note</span>
               </span>

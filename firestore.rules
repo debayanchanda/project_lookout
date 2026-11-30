@@ -313,10 +313,10 @@ service cloud.firestore {
     }
 
     function validNote(d) {
-      return d.keys().hasOnly(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'zone', 'concern', 'summary', 'source', 'latencyMs', 'simulated'])
+      return d.keys().hasOnly(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'zone', 'concern', 'summary', 'source', 'latencyMs', 'simulated', 'trackId'])
         && d.keys().hasAll(['detectedAt', 'untilAt', 'serverAt', 'activity', 'posture', 'concern', 'summary', 'source'])
         && ms(d.detectedAt) && ms(d.untilAt) && d.untilAt >= d.detectedAt && d.serverAt is timestamp
-        && text(d.activity, 160) && str(d.summary, 500) && opt(d, 'zone', 100)
+        && text(d.activity, 160) && str(d.summary, 500) && opt(d, 'zone', 100) && opt(d, 'trackId', 128)
         && d.posture in ['standing', 'sitting', 'lying', 'bending', 'walking', 'unclear']
         && d.concern in ['none', 'low', 'high'] && source(d.source)
         && (!('latencyMs' in d) || (d.latencyMs is number && d.latencyMs >= 0 && d.latencyMs <= 3600000))
@@ -465,6 +465,12 @@ service cloud.firestore {
           && validHome(request.resource.data))
         || (hub(h) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['privacyUntil'])
           && validPrivacyUntil(request.resource.data) && validHomeCore(request.resource.data));
+
+      // Home face profiles and pending samples: reads only for current members.
+      // All writes pass through managePeople for role, payload, consent and count validation.
+      match /people/{id} { allow read: if member(h); allow write: if false; }
+      match /pendingFaces/{id} { allow read: if member(h); allow write: if false; }
+      match /recognition/{id} { allow read: if member(h); allow write: if false; }
 
       match /members/{uid} {
         allow read: if member(h);

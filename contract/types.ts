@@ -97,7 +97,7 @@ export interface ContactDoc {                    // homes/{homeId}/contacts/{con
 }
 
 export interface RouteStep {
-  task: "fall_check" | "visual_rule" | "note" | "ask" | "rule_compile" | "summary";
+  task: "zone_suggestion" | "fall_check" | "visual_rule" | "note" | "ask" | "rule_compile" | "summary";
   route: InferenceRoute;
   reason?: EscalationReason;
   result?: string;                               // e.g. "unclear", "fallen"
@@ -135,7 +135,8 @@ export interface AlertDoc {                      // homes/{homeId}/alerts/{alert
   sentLate?: boolean;                            // Hub was offline when detected
 }
 
-export interface NoteDoc {                       // homes/{homeId}/notes/{noteId}
+export interface NoteDoc {
+  trackId?: string; // Session-scoped person track; never a biometric identity.                       // homes/{homeId}/notes/{noteId}
   detectedAt: number;
   untilAt: number;                               // extended while activity continues
   serverAt: Timestamp;

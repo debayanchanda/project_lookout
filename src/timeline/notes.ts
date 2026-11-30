@@ -32,6 +32,7 @@ const JUDGEMENTAL_WORDS_RE =
   /\b(lazy|confused|senile|demented|helpless|crazy|stupid|stubborn|careless|weak|frail|pathetic)\b/i;
 
 export interface NoteDraftInput {
+  trackId?: string;
   detectedAt: number;
   untilAt: number;
   activity: string;
@@ -52,7 +53,7 @@ function normalizeText(value: string | undefined): string {
  * `prev.untilAt` instead of creating a new Firestore document.
  */
 export function mergeNote(prev: NoteDoc | null, next: NoteDraftInput): boolean {
-  if (!prev) return false;
+  if (!prev || prev.trackId !== next.trackId) return false;
   if (normalizeText(prev.activity) !== normalizeText(next.activity)) return false;
   if (normalizeText(prev.zone) !== normalizeText(next.zone)) return false;
   if (next.untilAt < prev.detectedAt) return false;
@@ -162,6 +163,9 @@ export function crossCheckNoteWithPose(
   // I6: if AI claims walking/standing while pose clearly says lying, keep pose posture and raise concern
   if (posePosture === 'lying' && (posture === 'walking' || posture === 'standing')) {
     posture = posePosture;
+    const observed = poseOnlyNoteDraft(posePosture);
+    activity = observed.activity;
+    summary = observed.summary;
     concern = concern === 'high' ? 'high' : 'low';
   }
 
@@ -201,6 +205,7 @@ export interface NoteEventOptions {
 }
 
 export interface NoteTickOptions {
+  subjects?: Array<{trackId:string;posture:Posture;zone?:string}>;
   personVisible?: boolean;
   posture?: Posture;
   zone?: string;
@@ -216,13 +221,15 @@ export class NoteWriter {
   private readonly generateAiNote?: NoteWriterOptions['generateAiNote'];
 
   private personVisible = false;
+  private currentTrackId: string | undefined;
+  private visibleTrackIds = new Set<string>();
   private currentPosture: Posture = 'unclear';
   private currentZone: string | undefined;
   private lastZone: string | undefined;
   private emptySinceMonotonic: number | null = null;
   private noOneNoteWritten = false;
   private lastHeartbeatMonotonic: number | null = null;
-  private lastNote: { id: string; doc: NoteDoc } | null = null;
+  private lastNotes = new Map<string, { id: string; doc: NoteDoc }>();
 
   constructor(opts: NoteWriterOptions) {
     this.repos = opts.repos;
@@ -259,7 +266,7 @@ export class NoteWriter {
       return { ...d, posture, source: 'pose_only' };
     }
 
-    if (this.generateAiNote) {
+    if (!event && this.generateAiNote) {
       try {
         const ai = await this.generateAiNote({ posture, zone, event });
         if (ai) {
@@ -282,6 +289,7 @@ export class NoteWriter {
   private async writeOrMerge(
     epochMs: number,
     draft: {
+      trackId?: string;
       activity: string;
       posture: Posture;
       zone?: string;
@@ -294,6 +302,7 @@ export class NoteWriter {
     const candidate: Omit<NoteDoc, 'serverAt'> = {
       detectedAt: epochMs,
       untilAt: epochMs,
+      ...(draft.trackId ? {trackId:draft.trackId} : {}),
       activity: draft.activity,
       posture: draft.posture,
       ...(draft.zone ? { zone: draft.zone } : {}),
@@ -304,31 +313,34 @@ export class NoteWriter {
       ...(this.simulated !== undefined ? { simulated: this.simulated } : {}),
     };
 
-    if (this.lastNote && mergeNote(this.lastNote.doc, candidate)) {
-      const nextUntil = Math.max(this.lastNote.doc.untilAt, epochMs);
-      await this.repos.notes.extend(this.homeId, this.lastNote.id, nextUntil, {
+    const key = draft.trackId ?? '__scene__';
+    const lastNote = this.lastNotes.get(key);
+    if (lastNote && mergeNote(lastNote.doc, candidate)) {
+      const nextUntil = Math.max(lastNote.doc.untilAt, epochMs);
+      await this.repos.notes.extend(this.homeId, lastNote.id, nextUntil, {
         summary: candidate.summary,
         concern: candidate.concern,
         posture: candidate.posture,
       });
-      this.lastNote.doc = {
-        ...this.lastNote.doc,
+      lastNote.doc = {
+        ...lastNote.doc,
         untilAt: nextUntil,
         summary: candidate.summary,
         concern: candidate.concern,
         posture: candidate.posture,
       };
-      return this.lastNote.id;
+      return lastNote.id;
     }
 
     const id = await this.repos.notes.create(this.homeId, candidate);
-    this.lastNote = {
+    this.lastNotes.set(key, {
       id,
       doc: {
         ...candidate,
         serverAt: { seconds: Math.floor(epochMs / 1000), nanoseconds: 0 },
       },
-    };
+    });
+    if (this.lastNotes.size > 128) this.lastNotes.delete(this.lastNotes.keys().next().value!);
     return id;
   }
 
@@ -342,6 +354,8 @@ export class NoteWriter {
 
     switch (event.type) {
       case 'person_left': {
+        this.visibleTrackIds.delete(event.trackId);
+        if (this.visibleTrackIds.size) return null;
         this.personVisible = false;
         this.lastZone = event.zone ?? this.currentZone ?? this.lastZone;
         this.currentZone = undefined;
@@ -355,6 +369,8 @@ export class NoteWriter {
       case 'posture_change':
       case 'zone_entry':
       case 'zone_exit': {
+        this.visibleTrackIds.add(event.trackId);
+        this.currentTrackId = event.trackId;
         this.personVisible = true;
         this.emptySinceMonotonic = null;
         this.noOneNoteWritten = false;
@@ -366,6 +382,7 @@ export class NoteWriter {
         const draft = await this.buildDraft(posture, this.currentZone ?? zone, event);
         return this.writeOrMerge(epochMs, {
           ...draft,
+          trackId: event.trackId,
           zone: this.currentZone ?? zone,
         });
       }
@@ -374,6 +391,8 @@ export class NoteWriter {
       case 'help_gesture':
       case 'fall_resolved':
       case 'still_too_long': {
+        this.visibleTrackIds.add(event.trackId);
+        this.currentTrackId = event.trackId;
         this.personVisible = true;
         this.emptySinceMonotonic = null;
         this.noOneNoteWritten = false;
@@ -385,14 +404,15 @@ export class NoteWriter {
         this.lastHeartbeatMonotonic = event.t;
 
         const draft = await this.buildDraft(posture, zone, event);
-        return this.writeOrMerge(epochMs, { ...draft, zone });
+        return this.writeOrMerge(epochMs, { ...draft, trackId:event.trackId, zone });
       }
 
       case 'absence': {
-        this.personVisible = false;
+        this.visibleTrackIds.delete(event.trackId);
+        this.personVisible = this.visibleTrackIds.size > 0;
         const refZone = event.zone ?? this.lastZone;
         const draft = await this.buildDraft('unclear', refZone, event);
-        return this.writeOrMerge(epochMs, { ...draft, zone: refZone });
+        return this.writeOrMerge(epochMs, { ...draft, trackId: event.trackId, activity: 'person not seen', summary: 'Tracked person not seen for a while.', zone: refZone });
       }
 
       default:
@@ -411,6 +431,7 @@ export class NoteWriter {
     epochMs: number,
     opts: NoteTickOptions = {},
   ): Promise<string | null> {
+    if (opts.subjects) this.visibleTrackIds = new Set(opts.subjects.map(s => s.trackId));
     if (opts.personVisible !== undefined) {
       if (opts.personVisible && !this.personVisible) {
         this.personVisible = true;
@@ -438,9 +459,21 @@ export class NoteWriter {
       }
       if (monotonicNow - this.lastHeartbeatMonotonic >= this.heartbeatMs) {
         this.lastHeartbeatMonotonic = monotonicNow;
+        if (opts.subjects?.length) {
+          let lastId: string | null = null;
+          for (const subject of opts.subjects) {
+            // Full-frame AI descriptions cannot safely be assigned to one of several people.
+            const draft = opts.subjects.length > 1
+              ? {...poseOnlyNoteDraft(subject.posture, subject.zone),posture:subject.posture,source:'pose_only' as const}
+              : await this.buildDraft(subject.posture, subject.zone);
+            lastId = await this.writeOrMerge(epochMs,{...draft,zone:subject.zone,trackId:subject.trackId});
+          }
+          return lastId;
+        }
         const draft = await this.buildDraft(this.currentPosture, this.currentZone);
         return this.writeOrMerge(epochMs, {
           ...draft,
+          trackId: this.currentTrackId,
           zone: this.currentZone,
         });
       }

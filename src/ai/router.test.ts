@@ -81,7 +81,7 @@ describe('createHybridRouter - checkFall (table-driven)', () => {
     expectedOnDeviceCalls?: number;
   }> = [
     {
-      name: 'on-device [fallen, fallen, fallen] -> alert confirmed_on_device, 0 cloud calls',
+      name: 'on-device reviews chronological context as fallen -> alert confirmed_on_device, 0 cloud calls',
       availability: READY_AVAIL,
       onDeviceResponses: [
         FALL_JSON('fallen'),
@@ -94,15 +94,13 @@ describe('createHybridRouter - checkFall (table-driven)', () => {
       expectedDecision: 'confirmed_on_device',
       expectedLastReason: undefined,
       expectedCloudCalls: 0,
-      expectedOnDeviceCalls: 3,
+      expectedOnDeviceCalls: 1,
     },
     {
-      name: '[fallen, unclear, fallen] -> escalate unclear; cloud fallen -> confirmed_in_cloud',
+      name: 'local context unclear -> escalate unclear; cloud fallen -> confirmed_in_cloud',
       availability: READY_AVAIL,
       onDeviceResponses: [
-        FALL_JSON('fallen'),
         FALL_JSON('unclear'),
-        FALL_JSON('fallen'),
       ],
       cloudResponses: [FALL_JSON('fallen', 'Person lying on kitchen floor')],
       poseScore: 0.85,
@@ -112,9 +110,9 @@ describe('createHybridRouter - checkFall (table-driven)', () => {
       expectedCloudCalls: 1,
     },
     {
-      name: '[fallen, no_person, fallen] -> escalate unclear; cloud fallen -> confirmed_in_cloud',
+      name: 'local context no_person -> escalate unclear; cloud fallen -> confirmed_in_cloud',
       availability: READY_AVAIL,
-      onDeviceResponses: [FALL_JSON('fallen'), FALL_JSON('no_person')],
+      onDeviceResponses: [FALL_JSON('no_person')],
       cloudResponses: [FALL_JSON('fallen')],
       poseScore: 0.7,
       expectedAction: 'alert',
@@ -123,18 +121,16 @@ describe('createHybridRouter - checkFall (table-driven)', () => {
       expectedCloudCalls: 1,
     },
     {
-      name: '[fallen, sat_down_on_purpose, fallen] -> escalate flips',
+      name: 'local context contradicts CV -> escalate disagreement',
       availability: READY_AVAIL,
       onDeviceResponses: [
-        FALL_JSON('fallen'),
         FALL_JSON('sat_down_on_purpose'),
-        FALL_JSON('fallen'),
       ],
       cloudResponses: [FALL_JSON('fallen')],
       poseScore: 0.75,
       expectedAction: 'alert',
       expectedDecision: 'confirmed_in_cloud',
-      expectedLastReason: 'flips',
+      expectedLastReason: 'disagrees_with_pose',
       expectedCloudCalls: 1,
     },
     {
@@ -153,31 +149,31 @@ describe('createHybridRouter - checkFall (table-driven)', () => {
       expectedCloudCalls: 1,
     },
     {
-      name: 'all sat_down_on_purpose + poseScore 0.5 -> watch, 0 cloud calls',
+      name: 'local sitting + weak CV incident -> cloud confirmation',
       availability: READY_AVAIL,
       onDeviceResponses: [
         FALL_JSON('sat_down_on_purpose'),
         FALL_JSON('sat_down_on_purpose'),
         FALL_JSON('sat_down_on_purpose'),
       ],
-      cloudResponses: [],
+      cloudResponses: [FALL_JSON('sat_down_on_purpose')],
       poseScore: 0.5,
       expectedAction: 'watch',
       expectedDecision: undefined,
-      expectedLastReason: undefined,
-      expectedCloudCalls: 0,
+      expectedLastReason: 'disagrees_with_pose',
+      expectedCloudCalls: 1,
     },
     {
-      name: 'availability unavailable -> no_on_device -> cloud',
+      name: 'actual local unavailability -> recorded failure -> cloud',
       availability: UNAVAIL,
-      onDeviceResponses: [],
+      onDeviceResponses: [new Error('on-device unavailable')],
       cloudResponses: [FALL_JSON('fallen')],
       poseScore: 0.85,
       expectedAction: 'alert',
       expectedDecision: 'confirmed_in_cloud',
       expectedLastReason: 'no_on_device',
       expectedCloudCalls: 1,
-      expectedOnDeviceCalls: 0,
+      expectedOnDeviceCalls: 1,
     },
     {
       name: 'policy cloudFramesAllowed:false + poseScore 0.9 + unclear -> alert unconfirmed, policy_blocked, 0 cloud calls',
@@ -243,7 +239,7 @@ describe('createHybridRouter - checkFall (table-driven)', () => {
     {
       name: 'cloud failure during escalation -> Rule A alert unconfirmed when poseScore > 0.8',
       availability: UNAVAIL,
-      onDeviceResponses: [],
+      onDeviceResponses: [new Error('on-device unavailable')],
       cloudResponses: [new Error('503 service unavailable')],
       poseScore: 0.92,
       expectedAction: 'alert',
@@ -444,8 +440,8 @@ describe('createHybridRouter - askText', () => {
     expect(cloud.calls).toHaveLength(0);
   });
 
-  it('routes prompts over 3000*4 chars directly to cloud with reason too_long', async () => {
-    const onDevice = makeFakePort('on_device', []);
+  it('tries local first even for long prompts', async () => {
+    const onDevice = makeFakePort('on_device', [ASK_OK]);
     const cloud = makeFakePort('in_cloud', [ASK_OK]);
     const router = createHybridRouter({
       ports: { onDevice, cloud, preferOnDevice: onDevice },
@@ -459,14 +455,13 @@ describe('createHybridRouter - askText', () => {
       prompt: longPrompt,
       origin: 'hub',
     });
-    expect(res.route).toBe('in_cloud');
-    expect(res.steps[res.steps.length - 1]?.reason).toBe('too_long');
-    expect(onDevice.calls).toHaveLength(0);
-    expect(cloud.calls).toHaveLength(1);
+    expect(res.route).toBe('on_device');
+    expect(onDevice.calls).toHaveLength(1);
+    expect(cloud.calls).toHaveLength(0);
   });
 
-  it('routes caregiver_device origin directly to cloud with reason caregiver_device', async () => {
-    const onDevice = makeFakePort('on_device', []);
+  it('tries local first on caregiver devices too', async () => {
+    const onDevice = makeFakePort('on_device', [ASK_OK]);
     const cloud = makeFakePort('in_cloud', [ASK_OK]);
     const router = createHybridRouter({
       ports: { onDevice, cloud, preferOnDevice: onDevice },
@@ -479,10 +474,9 @@ describe('createHybridRouter - askText', () => {
       prompt: 'When did she eat?',
       origin: 'caregiver_device',
     });
-    expect(res.route).toBe('in_cloud');
-    expect(res.steps[res.steps.length - 1]?.reason).toBe('caregiver_device');
-    expect(onDevice.calls).toHaveLength(0);
-    expect(cloud.calls).toHaveLength(1);
+    expect(res.route).toBe('on_device');
+    expect(onDevice.calls).toHaveLength(1);
+    expect(cloud.calls).toHaveLength(0);
   });
 
   it('blocks cloud fallback when cloudCapReached is true', async () => {
@@ -630,4 +624,26 @@ it('samples chronological context including first/latest and reserves every clou
   const images = cloud.calls[0]!.parts.filter(p => 'inlineData' in p).map(p => (p as {inlineData: {data: string}}).inlineData.data);
   expect(images).toEqual([0,12,24,36,48,60].map(i => frames[i]));
   expect(reserveCloudUsage).toHaveBeenCalledWith(6);
+});
+
+describe('local-first policy regressions',()=>{
+ it('sends chronological context in one local review and never bypasses it because readiness is stale',async()=>{
+  const local=makeFakePort('on_device',[FALL_JSON('fallen')]),cloud=makeFakePort('in_cloud',[]);
+  const router=createHybridRouter({ports:{onDevice:local,cloud,preferOnDevice:local},getAvailability:async()=>UNAVAIL,config:CONFIG_DEFAULTS,telemetry:new TelemetryStore()});
+  await router.checkFall({frames:SAMPLE_FRAMES,poseScore:.9,poseContext:'target A',policy:DEFAULT_POLICY});
+  expect(local.calls).toHaveLength(1);expect(local.calls[0].parts.slice(1).map(p=>('inlineData' in p?p.inlineData?.data:undefined))).toEqual(SAMPLE_FRAMES);expect(cloud.calls).toHaveLength(0);
+ });
+ it('obeys current strict-local settings after local uncertainty, even when caller omits policy',async()=>{
+  let strict=false;
+  const local=makeFakePort('on_device',[async()=>{strict=true;throw new Error('unavailable');}]),cloud=makeFakePort('in_cloud',[]);
+  const router=createHybridRouter({ports:{onDevice:local,cloud,preferOnDevice:local},getAvailability:async()=>UNAVAIL,getPolicy:()=>({strictLocal:strict}),config:CONFIG_DEFAULTS,telemetry:new TelemetryStore()});
+  const result=await router.askText('ask',{prompt:'What happened?',origin:'caregiver_device'});
+  expect(local.calls).toHaveLength(1);expect(cloud.calls).toHaveLength(0);expect(result.route).toBe('blocked');
+ });
+ it('reviews a CV-positive incident locally and escalates disagreement only when allowed',async()=>{
+  const local=makeFakePort('on_device',[JSON.stringify({answer:'no',reason:'uncertain target'})]),cloud=makeFakePort('in_cloud',[JSON.stringify({answer:'yes',reason:'target visible'})]);
+  const router=createHybridRouter({ports:{onDevice:local,cloud,preferOnDevice:local},getAvailability:async()=>READY_AVAIL,config:CONFIG_DEFAULTS,telemetry:new TelemetryStore()});
+  const result=await router.checkVisualRule({frame:SAMPLE_FRAMES[0],question:'Help gesture?',expectedAnswer:'yes',policy:DEFAULT_POLICY});
+  expect(result.steps.map(s=>s.route)).toEqual(['on_device','in_cloud']);expect(result.steps[1].reason).toBe('disagrees_with_pose');
+ });
 });

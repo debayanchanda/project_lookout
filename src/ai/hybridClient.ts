@@ -52,7 +52,7 @@ export interface ModelPorts {
   preferOnDevice: ModelPort;
 }
 
-export type TaskErrorCode = 'timeout' | 'unavailable' | 'invalid';
+export type TaskErrorCode = 'timeout' | 'unavailable' | 'invalid' | 'cancelled';
 
 export interface TaskResult<T extends AiTaskName> {
   ok: boolean;
@@ -111,14 +111,22 @@ function createPortForMode(
     mode === InferenceMode.ONLY_IN_CLOUD ? 'in_cloud' : 'on_device';
 
   const modelCache = new Map<string, GenerativeModel>();
+  const localRequests = new WeakMap<AbortSignal, Map<string, GenerativeModel>>();
 
-  function getModel(task: AiTaskName, includeImage: boolean): GenerativeModel {
+  function getModel(task: AiTaskName, includeImage: boolean, signal: AbortSignal): GenerativeModel {
     if (!aiInstance) {
       throw new Error('Firebase AI instance is not configured');
     }
 
     const cacheKey = `${task}:${includeImage ? 'img' : 'txt'}`;
-    const existing = modelCache.get(cacheKey);
+    // Firebase forwards request options to cloud only. Local sessions need their
+    // own creation signal; never reuse a model tied to an earlier request.
+    let cache = modelCache;
+    if (mode !== InferenceMode.ONLY_IN_CLOUD) {
+      cache = localRequests.get(signal) ?? new Map<string, GenerativeModel>();
+      localRequests.set(signal, cache);
+    }
+    const existing = cache.get(cacheKey);
     if (existing) {
       return existing;
     }
@@ -128,6 +136,7 @@ function createPortForMode(
 
     const onDeviceParams = {
       createOptions: {
+        signal,
         expectedInputs: buildExpectedInputs(includeImage),
         expectedOutputs: [{ type: 'text' as const, languages: ['en'] }],
         initialPrompts: [
@@ -170,7 +179,7 @@ function createPortForMode(
       });
     }
 
-    modelCache.set(cacheKey, model);
+    cache.set(cacheKey, model);
     return model;
   }
 
@@ -186,7 +195,7 @@ function createPortForMode(
       }
 
       const includeImage = opts.includeImage ?? hasInlineData(parts);
-      const model = getModel(task, includeImage);
+      const model = getModel(task, includeImage, opts.signal);
 
       const result = await model.generateContent(
         { contents: [{ role: 'user', parts }] },
@@ -271,31 +280,34 @@ export async function runTask<T extends AiTaskName>(
         route: lastRoute,
         latencyMs: Math.max(0, Math.round(clock.now() - start)),
         imageBytes,
-        error: 'timeout',
+        error: 'cancelled',
       };
     }
     opts.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  let timerId: ReturnType<typeof setTimeout> | null = null;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timerId = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-      reject(new TaskTimeoutError());
-    }, timeoutMs);
+  let rejectAborted: () => void = () => {};
+  const abortPromise = new Promise<never>((_, reject) => {
+    rejectAborted = () => reject(timedOut
+      ? new TaskTimeoutError()
+      : new DOMException('Cancelled', 'AbortError'));
+    controller.signal.addEventListener('abort', rejectAborted, { once: true });
   });
-  // Avoid unhandled rejection if the task settles before the timeout triggers.
-  timeoutPromise.catch(() => {});
+  const timerId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  abortPromise.catch(() => {});
 
   const callPort = (callParts: Part[]): Promise<ModelGenerateResult> => {
+    if (controller.signal.aborted) return abortPromise;
     const p = port.generate(task, callParts, {
       signal: controller.signal,
       includeImage,
     });
     // Avoid unhandled rejection if the timeout wins the race and the port rejects later.
     p.catch(() => {});
-    return Promise.race([p, timeoutPromise]);
+    return Promise.race([p, abortPromise]);
   };
 
   try {
@@ -354,7 +366,7 @@ export async function runTask<T extends AiTaskName>(
       route: lastRoute,
       latencyMs: Math.max(0, Math.round(clock.now() - start)),
       imageBytes,
-      error: isTimeout ? 'timeout' : 'unavailable',
+      error: timedOut ? 'timeout' : opts?.signal?.aborted ? 'cancelled' : isTimeout ? 'timeout' : 'unavailable',
     };
   } finally {
     if (timerId !== null) {
@@ -363,5 +375,8 @@ export async function runTask<T extends AiTaskName>(
     if (opts?.signal) {
       opts.signal.removeEventListener('abort', onExternalAbort);
     }
+    controller.signal.removeEventListener('abort', rejectAborted);
+    // Releases Chrome's request-scoped session, including on success.
+    controller.abort();
   }
 }

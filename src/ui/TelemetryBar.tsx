@@ -1,23 +1,19 @@
 import { useId, useState } from 'react';
-import { Cloud, Cpu, Image as ImageIcon, Info, Lock, ShieldCheck, Sparkles } from 'lucide-react';
+import { Cloud, Cpu, Info, Lock, Sparkles } from 'lucide-react';
 import type { AiLogEntry, Availability } from '@/types/app';
 import type { TelemetryCounters } from '@/ai/telemetry';
 import { RouteBadge } from './RouteBadge';
 
 export interface TelemetryBarProps {
   counters: TelemetryCounters;
+  modeOnly?: boolean;
+  showMode?: boolean;
   entries?: AiLogEntry[];
   strictLocal: boolean;
   onToggleStrictLocal: (next: boolean) => void;
   aiAvailability?: Availability;
   dark?: boolean;
   className?: string;
-}
-
-function formatImageKb(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 KB';
-  const kb = bytes / 1024;
-  return kb < 10 ? `${kb.toFixed(1)} KB` : `${Math.round(kb)} KB`;
 }
 
 function availabilitySummary(ai?: Availability): { label: string; ready: boolean } | null {
@@ -31,14 +27,16 @@ function availabilitySummary(ai?: Availability): { label: string; ready: boolean
   if (ai.text === 'downloading' || ai.image === 'downloading') {
     return { label: 'On-device AI downloading…', ready: false };
   }
-  return { label: 'Cloud AI fallback active', ready: false };
+  return { label: 'Local AI unavailable; cloud review requires permission', ready: false };
 }
 
 const STRICT_LOCAL_TOOLTIP =
-  'Strict local AI stops all camera frames from going to the cloud. Text sync still runs for family alerts.';
+  'Strict local AI disables cloud model calls. Notes and alerts still sync with authorized family devices.';
 
 export function TelemetryBar({
   counters,
+  modeOnly = false,
+  showMode = true,
   entries,
   strictLocal,
   onToggleStrictLocal,
@@ -57,51 +55,29 @@ export function TelemetryBar({
       role="region"
       aria-label="Live hybrid AI telemetry"
       className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-2.5 ${
-        dark
+        modeOnly ? 'text-[#171C26] !border-0 !p-0' : dark
           ? 'border-slate-800 bg-[#0B111B] text-slate-100'
           : 'border-[#E5E1D8] bg-white text-[#171C26] shadow-xs'
       } ${className}`}
     >
       {/* Left: Counters & Last route */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+      {!modeOnly && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         <div className="inline-flex items-center gap-1.5">
           <Cpu
             className={`h-3.5 w-3.5 shrink-0 ${dark ? 'text-teal-300' : 'text-[#0F766E]'}`}
             aria-hidden="true"
           />
-          <span className={dark ? 'text-slate-400' : 'text-[#525D70]'}>On-device</span>
+          <span className={dark ? 'text-slate-400' : 'text-[#525D70]'}>On-device attempts</span>
           <strong className="font-mono font-semibold">{counters.onDevice}</strong>
         </div>
 
         <div className="inline-flex items-center gap-1.5">
           <Cloud
-            className={`h-3.5 w-3.5 shrink-0 ${dark ? 'text-indigo-300' : 'text-indigo-700'}`}
+            className={`h-3.5 w-3.5 shrink-0 ${dark ? 'text-blue-300' : 'text-blue-700'}`}
             aria-hidden="true"
           />
-          <span className={dark ? 'text-slate-400' : 'text-[#525D70]'}>Cloud</span>
+          <span className={dark ? 'text-slate-400' : 'text-[#525D70]'}>Cloud attempts</span>
           <strong className="font-mono font-semibold">{counters.cloud}</strong>
-        </div>
-
-        <div className="inline-flex items-center gap-1.5">
-          <ImageIcon
-            className={`h-3.5 w-3.5 shrink-0 ${dark ? 'text-slate-400' : 'text-[#525D70]'}`}
-            aria-hidden="true"
-          />
-          <span className={dark ? 'text-slate-400' : 'text-[#525D70]'}>Image bytes to cloud:</span>
-          <strong className="font-mono font-semibold">{formatImageKb(counters.imageBytes)}</strong>
-        </div>
-
-        <div
-          className={`inline-flex items-center gap-1.5 py-1 font-medium ${
-            dark
-              ? 'text-emerald-200'
-              : 'text-emerald-900'
-          }`}
-        >
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>
-            Video bytes to cloud: <strong className="font-mono">0 B</strong>
-          </span>
         </div>
 
         {lastEntry && (
@@ -129,10 +105,10 @@ export function TelemetryBar({
             <span>{strictLocal && !avail.ready ? 'Image review unavailable on-device · cloud is off' : avail.label}</span>
           </span>
         )}
-      </div>
+      </div>}
 
       {/* Right: Hybrid AI | Strict local AI switch */}
-      <div className="flex items-center gap-2">
+      {showMode && <div className="flex items-center gap-2">
         <div
           role="radiogroup"
           aria-label="AI routing mode"
@@ -216,7 +192,7 @@ export function TelemetryBar({
             </span>
           )}
         </span>
-      </div>
+      </div>}
     </div>
   );
 }

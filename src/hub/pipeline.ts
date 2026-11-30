@@ -79,6 +79,7 @@ export interface PipelineDeps {
   getTimezone?: () => string;
   privacy: PrivacyController;
   grabFrame?: () => Promise<{ base64: string; bytes: number } | null>;
+  onNoteError?: (error: unknown) => void;
   onSnapshot?: (snap: PipelineSnapshot) => void;
   onEvent?: (ev: DetectorEvent) => void;
   onEpisodeOpened?: (ep: Episode) => void;
@@ -152,7 +153,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   let lastMeanLuma = 128;
   let lastMeanVisibility = 1;
   let lastFrameGrabAt = -Infinity;
-  let lastTrackingReviewAt = -Infinity;
+  const lastTrackingReviewAt = new Map<string, number>();
   let generation = 0;
   let lastZone: string | undefined;
   let lastExitZone: string | undefined;
@@ -162,6 +163,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   let started = false;
 
   let activeIterator: AsyncIterator<PoseFrame> | null = null;
+  let noteTickPending = false;
   let noteChain: Promise<unknown> = Promise.resolve();
   let backstopChain: Promise<unknown> = Promise.resolve();
   let visibilityListenerAttached = false;
@@ -182,12 +184,11 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     return promise;
   }
 
-  function enqueueNote(fn: () => Promise<unknown>): void {
+  function enqueueNote(fn: () => Promise<unknown>, onSettled?: () => void): void {
+    const queuedGeneration = generation;
     const next = noteChain
-      .then(fn)
-      .catch(() => {
-        // Isolate note writer failures from safety detection.
-      });
+      .then(()=>{if (!stopped && generation===queuedGeneration && !deps.privacy.active()) return fn();})
+      .catch(error => deps.onNoteError?.(error)).finally(onSettled);
     noteChain = next;
     trackTask(next);
   }
@@ -285,7 +286,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       verdict = await deps.router.checkFall({
         frames,
         poseScore: ep.poseScore,
-        poseContext: ep.poseContext,
+        poseContext: ep.poseContext + ` Target track ${ep.trackId}, last hip position normalized x=${ep.lastPosition[0].toFixed(2)}, y=${ep.lastPosition[1].toFixed(2)}. Review this person only; another standing person does not prove recovery. If the target cannot be distinguished, answer unclear.`,
         policy,
       });
     } catch {
@@ -474,7 +475,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
             : onlyBuiltIns && ev.type === 'still_too_long'
               ? deps.alerts.onStill(ev)
               : deps.alerts.onRuleMatch(match))
-            .then((alertId) => emitAlertCreatedOnce(alertId))
+            .then((alertId) => {emitAlertCreatedOnce(alertId);trackTask(reviewIncident(alertId,ev).catch(()=>{}));})
             .catch(() => {}),
         );
         continue;
@@ -519,6 +520,19 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     return matches.length > 0;
   }
 
+  async function reviewIncident(alertId:string, ev:DetectorEvent):Promise<void> {
+    const epoch = generation;
+    if (deps.privacy.active()) return;
+    const current = await safeGrabFrameOnce();
+    if (!current || stopped || epoch!==generation) return;
+    const sample=featuresByTrack[ev.trackId];
+    const question=ev.type==='help_gesture' ? 'Is the target person visibly holding a hand raised to request attention?' : ev.type==='absence' ? 'Is nobody visible in this camera view?' : 'Is the target person visibly stationary or resting?';
+    const result=await deps.router.checkVisualRule({frame:current.base64,question,expectedAnswer:'yes',
+      poseContext:'CV event: '+ev.type+'. Target track '+ev.trackId+(sample?' at hip x='+sample.hipX.toFixed(2)+', y='+sample.hipY.toFixed(2):'')+'. Do not substitute another person for the target. A single image cannot confirm duration.',policy:effectivePolicy()});
+    if(stopped || epoch!==generation)return;
+    await deps.repos.alerts.update(deps.homeId,alertId,{route:{steps:result.steps}});
+  }
+
   async function handleDetectorEvent(ev: DetectorEvent): Promise<void> {
     const epochMs = ev.detectedAt ?? clock.epochMs();
     const tz = deps.getTimezone?.() ?? 'UTC';
@@ -533,8 +547,8 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         break;
 
       case 'tracking_lost':
-        if (ev.t - lastTrackingReviewAt >= 30_000 && !episodeManager.getActive().some(ep => ep.trackId === ev.trackId)) {
-          lastTrackingReviewAt = ev.t;
+        if (ev.t - (lastTrackingReviewAt.get(ev.trackId) ?? -Infinity) >= 30_000 && !episodeManager.getActive().some(ep => ep.trackId === ev.trackId)) {
+          lastTrackingReviewAt.set(ev.trackId, ev.t);
           await handlePossibleFall({ ...ev, poseScore: 0.4 }, epochMs);
         }
         break;
@@ -573,7 +587,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         trackTask(
           deps.alerts
             .onHelp({ ...ev, detectedAt: epochMs })
-            .then((alertId) => emitAlertCreatedOnce(alertId))
+            .then((alertId) => {emitAlertCreatedOnce(alertId);trackTask(reviewIncident(alertId,ev).catch(()=>{}));})
             .catch(() => {}),
         );
         break;
@@ -583,7 +597,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         trackTask(
           deps.alerts
             .onAbsence({ ...ev, detectedAt: epochMs }, tz)
-            .then((alertId) => emitAlertCreatedOnce(alertId))
+            .then((alertId) => {emitAlertCreatedOnce(alertId);trackTask(reviewIncident(alertId,ev).catch(()=>{}));})
             .catch(() => {}),
         );
         break;
@@ -593,7 +607,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         trackTask(
           deps.alerts
             .onStill({ ...ev, detectedAt: epochMs })
-            .then((alertId) => emitAlertCreatedOnce(alertId))
+            .then((alertId) => {emitAlertCreatedOnce(alertId);trackTask(reviewIncident(alertId,ev).catch(()=>{}));})
             .catch(() => {}),
         );
         break;
@@ -788,13 +802,16 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       tabHidden,
     });
 
-    enqueueNote(() =>
-      deps.noteWriter.tick(frame.t, epochMs, {
-        personVisible: anyoneVisible,
-        posture: primaryPosture,
-        zone: primaryZone,
-      }),
-    );
+    // Coalesce frame ticks while a write/model request is pending; never build a 15 FPS backlog.
+    if (!noteTickPending) {
+      noteTickPending = true;
+      const subjects = visibleTracks.map(tr=>({trackId:tr.id,posture:featuresByTrack[tr.id]!.posture,zone:lastZoneByTrack.get(tr.id)}));
+      enqueueNote(async () => {
+        await deps.noteWriter.tick(frame.t, epochMs, {
+          personVisible: anyoneVisible, posture: primaryPosture, zone: primaryZone, subjects,
+        });
+      }, () => { noteTickPending = false; });
+    }
 
     deps.onSnapshot?.(getSnapshot());
   }
@@ -921,7 +938,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       for (const id of featureHistories.keys()) clearFeatureCache(id);
       featureHistories.clear(); lastZoneByTrack.clear(); presentTrackIds.clear();
       frameRingBuffer.clear(); tracks = []; featuresByTrack = {};
-      frameTimestamps = []; lastFrameGrabAt = -Infinity; lastTrackingReviewAt = -Infinity;
+      frameTimestamps = []; lastFrameGrabAt = -Infinity; lastTrackingReviewAt.clear();
       lastZone = undefined; lastExitZone = undefined; wasInBed = false;
     },
 

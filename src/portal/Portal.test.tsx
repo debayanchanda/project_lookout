@@ -31,6 +31,8 @@ vi.mock('@/data/config', async (importOriginal) => {
   };
 });
 
+import {createMemoryRepos} from '@/data/repos';
+import {createDemoSeedData} from '@/demo/seed';
 import type { HybridRouter } from '@/ai/router';
 import { SignIn } from '@/pages/SignIn';
 import { SetupWizard } from '@/pages/SetupWizard';
@@ -61,7 +63,17 @@ function createMockRouter(
   };
 }
 
-function renderPortalApp(initialEntry: string, router?: HybridRouter) {
+function renderPortalApp(initialEntry: string, router?: HybridRouter, seeded = true) {
+  // Fixtures belong to tests; runtime homes always start empty.
+  const repos = seeded ? createMemoryRepos() : undefined;
+  if (repos) {
+    const data = createDemoSeedData({ownerUid:'local-demo-visitor',tz:'Asia/Kolkata'});
+    repos.seedRaw({homes:{demo:data.home},notes:{demo:Object.fromEntries(data.notes.map((n,i)=>['note-'+i,n]))},
+      alerts:{demo:Object.fromEntries(data.alerts.map(a=>[a.id,a.doc]))},rules:{demo:Object.fromEntries(data.rules.map(r=>[r.id,r]))},
+      rollups:{demo:Object.fromEntries(data.rollups.map(r=>[r.key,r.doc]))},hubStatus:{demo:{...data.hubStatus,lastBeatAt:{seconds:Math.floor(Date.now()/1000),nanoseconds:0}}},
+      members:{demo:{'local-demo-visitor':{role:'owner',displayName:'Demo visitor',fcmTokens:[],joinedAt:data.home.createdAt}}},
+      contacts:{demo:{main:{name:'Priya',role:'main',channels:{pushUid:'local-demo-visitor'},verified:{email:false,telegram:false}},backup:{name:'Arjun',role:'backup',channels:{email:'arjun@example.com'},verified:{email:true,telegram:false}}}}});
+  }
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
@@ -69,7 +81,7 @@ function renderPortalApp(initialEntry: string, router?: HybridRouter) {
         <Route path="/setup" element={<SetupWizard />} />
         <Route
           path="/home/:homeId"
-          element={<PortalLayout router={router} />}
+          element={<PortalLayout router={router} repos={repos} />}
         >
           <Route index element={<Dashboard />} />
           <Route path="alerts/:alertId" element={<AlertDetail />} />
@@ -86,6 +98,14 @@ function renderPortalApp(initialEntry: string, router?: HybridRouter) {
 }
 
 describe('Caregiver Portal, SignIn & SetupWizard', () => {
+  it('opens a fresh observation home without fabricated notes, contacts or alerts',async()=>{
+    renderPortalApp('/home/demo',undefined,false);
+    await screen.findByRole('heading',{name:'Dashboard'});
+    expect(screen.queryByText('Not seen for 30 min')).not.toBeInTheDocument();
+    expect(screen.queryByText('15 fps')).not.toBeInTheDocument();
+    expect(screen.queryByText('Priya')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:'Saved people (0)'})).toBeInTheDocument();
+  });
   it('renders /home/demo Dashboard with open alerts, status card, quick actions, and Privacy mode controls', async () => {
     renderPortalApp('/home/demo');
 

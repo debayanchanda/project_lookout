@@ -1,3 +1,4 @@
+import {FaceReview} from './FaceReview';
 import {useEffect,useRef,useState} from 'react';
 import {FilesetResolver,PoseLandmarker} from '@mediapipe/tasks-vision';
 import {StickFigureCanvas} from '@/ui/StickFigureCanvas';
@@ -60,11 +61,12 @@ export default function VisionReviewPage(){
   const selected=rows.filter(r=>r.t>=Number(start)*1000&&r.t<Number(end)*1000);
   return {phase,frames:selected.length,withPose:selected.filter(r=>r.poses.length).length,withTorso:selected.filter(r=>r.poses.some(p=>[11,12,23,24].filter(i=>(p[i]?.visibility??0)>=.3).length>=3)).length};
  });
- return <main className="mx-auto max-w-5xl space-y-5 p-8"><h1 className="text-2xl font-semibold">Local vision benchmark</h1><p>Developer diagnostic. Video and landmarks stay on this computer. No AI or Firebase requests are made by this test.</p>
+ return <main className="mx-auto max-w-5xl space-y-5 p-8"><h1 className="text-2xl font-semibold">Local vision benchmark</h1><p>Developer diagnostic. Video and landmarks stay on this computer. No cloud AI or Firebase requests are made by this test.</p>
  <label>Local video <input type="file" accept="video/*" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(!f)return;if(source.current)URL.revokeObjectURL(source.current);source.current=URL.createObjectURL(f);video.current!.src=source.current;setRows([]);}}/></label>
  <div className="flex gap-5"><label>Delegate <select disabled={busy} value={delegate} onChange={e=>setDelegate(e.target.value as 'CPU'|'GPU')}><option>GPU</option><option>CPU</option></select></label><label>Model <select value={model} disabled={busy} onChange={e=>setModel(e.target.value)}><option>lite</option><option>full</option></select></label><label>Sample FPS <input className="w-16 border" type="number" value={fps} min={1} max={30} disabled={busy} onChange={e=>setFps(Number(e.target.value))}/></label><button disabled={busy} onClick={()=>void run()} className="rounded bg-teal-800 px-4 py-2 text-white">Run benchmark</button><button disabled={busy} onClick={()=>void runLive()} className="rounded border px-4 py-2">Run current app live</button></div>
  <p role="status">{status}</p><div className="relative mx-auto max-w-2xl"><video ref={video} muted controls className="w-full"/><div className="pointer-events-none absolute inset-0"><StickFigureCanvas poses={pose?.poses??[]}/></div></div>
  <div className="flex gap-4"><label>Inspect second <input className="w-20 border" type="number" value={inspectAt} onChange={e=>setInspectAt(Number(e.target.value))}/></label><button disabled={busy||!rows.length} onClick={()=>{video.current!.pause();video.current!.currentTime=inspectAt;setPose(rows.reduce((a,b)=>Math.abs(a.t-inspectAt*1000)<Math.abs(b.t-inspectAt*1000)?a:b));}}>Inspect frame</button></div>
  <p>Phase ranges below refer to the doorstep regression clip: empty 0–6.5 s, entry/fall 6.5–11 s, down 11–20 s, recovery 20–27 s. Torso coverage counts visible landmarks, not independently verified person accuracy.</p><pre aria-label="Benchmark summary">{JSON.stringify(summary,null,2)}</pre>{report&&<a download={reportName} href={report} className="underline">Download landmark report</a>}
+ <FaceReview/>
  </main>;
 }

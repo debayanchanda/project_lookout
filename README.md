@@ -123,6 +123,8 @@ VITE_FIREBASE_APPCHECK_DEBUG_TOKEN=your-registered-debug-token-uuid
 2. Open `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` → **Enabled**
 3. Restart Chrome, open `chrome://components` → check **Optimization Guide On Device Model**, or click **Prepare on-device AI** on `/hub` or `/dev/smoke`.
 
+Lookout checks the on-device image model in the background when the app opens. Once available, it runs one image inference using a tiny built-in test image to warm up Chrome's image model. The panel shows **Warming up** until this finishes. For a first download, Chrome requires a user gesture: use **Download Gemini Nano** in the area-suggestion panel. Download progress and browser/setup errors appear there; an ongoing download is monitored until ready, then warmed automatically. Preparation uses the local-only Firebase SDK and sends no camera frames or cloud prompts. Warm-up stops after two minutes and reports any failure without blocking later area requests or automatically retrying. Warm-up may reduce first-use latency; it does not guarantee inference speed or keep Chrome's model loaded indefinitely.
+
 ### 4. Run Locally
 ```bash
 # Start web dev server (http://localhost:5173)

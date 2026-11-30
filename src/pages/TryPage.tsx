@@ -1,3 +1,8 @@
+import { SetupDialog } from '@/ui/SetupDialog';
+import { createPeopleStore } from '@/people/store';
+import { useFaceRecognition } from '@/people/usePeople';
+import { PeoplePanel, FaceOverlay } from '@/people/PeoplePanel';
+import { AutoZones } from '@/ui/AutoZones';
 import { GuidedTour, type TourAction } from '@/demo/GuidedTour';
 import { sessionAnswer } from '@/demo/sessionAnswers';
 import { IncidentNotice } from '@/ui/IncidentNotice';
@@ -52,7 +57,7 @@ import {
   sortAlertsOpenFirst,
   type WithId,
 } from '@/data/repos';
-import { createDemoSeedData } from '@/demo/seed';
+import { createEmptySessionData } from '@/demo/seed';
 import { createPrivacyController } from '@/hub/commandHandler';
 import {
   createPipeline,
@@ -60,6 +65,7 @@ import {
   type PipelineSnapshot,
 } from '@/hub/pipeline';
 import { AreaPanel } from '@/ui/AreaPanel';
+import { ZoneShapeEditor } from '@/ui/ZoneShapeEditor';
 import { ActivityFeed } from '@/ui/ActivityFeed';
 import { compileRule } from '@/rules/compile';
 import { testRuleAgainstEvents } from '@/rules/engine';
@@ -74,6 +80,7 @@ import {
 } from '@/vision/pose';
 import {
   DEMO_CLIPS,
+  DEMO_BED_POINTS,
   demoZonesForClip,
   openSource,
   type VideoSourceHandle,
@@ -204,9 +211,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const [preloadNonce, setPreloadNonce] = useState(0);
 
   // Sandbox isolated in-memory repo + telemetry store
-  const telemetryStore = useMemo(() => new TelemetryStore(), []);
+
   const seed = useMemo(
-    () => createDemoSeedData({ ownerUid: LOCAL_DEMO_UID, tz: 'Asia/Kolkata' }),
+    () => createEmptySessionData({ ownerUid: LOCAL_DEMO_UID, tz: 'Asia/Kolkata' }),
     [],
   );
 
@@ -221,15 +228,33 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const [previewId, setPreviewId] = useState<string|null>(null);
   const [incidentMedia, setIncidentMedia] = useState<Record<string, IncidentMedia>>({});
   const [playbackState, setPlaybackState] = useState<'loading'|'playing'|'paused'|'ended'>('loading');
-  const [strictLocal, setStrictLocal] = useState(true);
+  const [strictLocal, setStrictLocal] = useState(false);
+  const [faceChoice, setFaceChoice] = useState<boolean | null>(null);
+  const [cameraId, setCameraId] = useState('');
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [cameraError, setCameraError] = useState('');
+  const refreshCameras = useCallback(async () => {
+    try {
+      if (!navigator.mediaDevices?.enumerateDevices) throw new Error('Camera selection is unavailable in this browser.');
+      setCameras((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'));
+      setCameraError('');
+    } catch (e) { setCameraError(e instanceof Error ? e.message : String(e)); }
+  }, []);
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    void refreshCameras();
+    devices?.addEventListener?.('devicechange', refreshCameras);
+    return () => devices?.removeEventListener?.('devicechange', refreshCameras);
+  }, [refreshCameras]);
   const [simTimeHHMM, setSimTimeHHMM] = useState<string>('12:00');
   const [runNonce, setRunNonce] = useState(0);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Zones & Rules (live editable!)
-  const sceneKey = sourceTab === 'clip' ? 'clip:' + selectedClipId : sourceTab === 'webcam' ? 'webcam' : 'upload:' + (uploadedFile ? [uploadedFile.name, uploadedFile.size, uploadedFile.lastModified].join(':') : 'none');
+  const sceneKey = sourceTab === 'clip' ? 'clip:' + selectedClipId : sourceTab === 'webcam' ? 'webcam:' + cameraId : 'upload:' + (uploadedFile ? [uploadedFile.name, uploadedFile.size, uploadedFile.lastModified].join(':') : 'none');
   // Each source/replay starts a clean sandbox history; sample notes never describe an upload.
+  const telemetryStore = useMemo(() => new TelemetryStore(), [sceneKey, runNonce]);
   const repos = useMemo(() => {
     const mem = createMemoryRepos();
     mem.seedRaw({ homes: { 'sandbox-home': seed.home } });
@@ -241,11 +266,22 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const zones = sceneZones[sceneKey] ?? [];
   const setZones = (next: Zone[]) => setSceneZones(prev => ({ ...prev, [sceneKey]: next }));
   const [drawingArea, setDrawingArea] = useState(false);
+  const [outlineEdit, setOutlineEdit] = useState<{zone: Zone; image: string} | null>(null);
+  const editOutline = async (zone: Zone) => {
+    const video = videoRef.current;
+    if (!video?.videoWidth) { setToastMsg('Load a camera or clip before adjusting an area.'); return; }
+    video.pause();
+    setDrawingArea(false);
+    try {
+      const frame = await grabFrame(video, {longSide: 1280, quality: .9});
+      setOutlineEdit({zone, image: 'data:image/jpeg;base64,' + frame.base64});
+    } catch { setToastMsg('Could not capture the frame. Try again when the video is ready.'); }
+  };
   const [areaPoints, setAreaPoints] = useState<[number, number][]>([]);
   const [areaName, setAreaName] = useState('');
   const [areaType, setAreaType] = useState<Zone['type']>('normal');
   const [videoAspect, setVideoAspect] = useState(16 / 9);
-  useEffect(() => { setDrawingArea(false); setAreaPoints([]); setPreviewId(null); setIncidentNotice(null); setIncidentMedia({}); setClipSeconds(0); setSnapshot(null); setRecentEvents([]); setRules([]); setAskTurns([]); setTraceEntries([]); sceneStartedAtRef.current = Date.now(); if (sourceTab !== 'clip') setStrictLocal(true); }, [sceneKey, runNonce]);
+  useEffect(() => { setOutlineEdit(null); setDrawingArea(false); setAreaPoints([]); setPreviewId(null); setIncidentNotice(null); setIncidentMedia({}); setClipSeconds(0); setSnapshot(null); setRecentEvents([]); setRules([]); setAskTurns([]); setTraceEntries([]); sceneStartedAtRef.current = Date.now(); }, [sceneKey, runNonce]);
   const saveArea = () => {
     if (areaPoints.length < 3 || !areaName.trim()) return;
     setZones([...zones, { id: crypto.randomUUID(), name: areaName.trim(), type: areaType, points: areaPoints }]);
@@ -319,6 +355,8 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
 
   // Subscribe to telemetry, alerts, and notes
   useEffect(() => {
+    setTraceEntries(telemetryStore.getEntries());
+    setCounters(telemetryStore.counters());
     return telemetryStore.subscribe(() => {
       setTraceEntries(telemetryStore.getEntries().filter(entry => entry.at >= sceneStartedAtRef.current));
       setCounters(telemetryStore.counters());
@@ -374,6 +412,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
       getAvailability,
       config,
       telemetry: telemetryStore,
+      getPolicy:()=>({strictLocal:strictLocalRef.current}),
     });
     routerRef.current = created;
     return created;
@@ -381,7 +420,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
 
   useEffect(() => {
     routerRef.current = null;
-  }, [config]);
+  }, [config, telemetryStore]);
 
   const stopResources = useCallback(() => {
     try {
@@ -418,7 +457,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   useEffect(() => {
     stopResources();
     setTourReady(false);
-    if (!modelReady) return;
+    if (!modelReady || faceChoice === null) return;
     if (sourceTab === 'upload' && !uploadedFile) return;
 
     let cancelled = false;
@@ -437,7 +476,8 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           handle = await openSource(videoEl, 'clip', selectedClipId);
           videoEl.loop = false;
         } else if (sourceTab === 'webcam') {
-          handle = await openSource(videoEl, 'webcam');
+          handle = await openSource(videoEl, 'webcam', cameraId || undefined);
+          void refreshCameras();
         } else {
           handle = await openSource(videoEl, 'file', uploadedFile!);
           videoEl.loop = false;
@@ -563,6 +603,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
     };
   }, [
     modelReady,
+    faceChoice,
+    cameraId,
+    refreshCameras,
     sourceTab,
     selectedClipId,
     uploadedFile,
@@ -831,8 +874,12 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   }, [snapshot]);
 
   const activeClip = DEMO_CLIPS.find((c) => c.id === selectedClipId) ?? DEMO_CLIPS[0]!;
+  const peopleStore=useMemo(()=>createPeopleStore('sandbox',true),[sceneKey,runNonce]);
+  useEffect(() => { void peopleStore.configure(faceChoice === true); }, [peopleStore, faceChoice]);
+  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshot?.tracks??[],!guidedMode && playbackState==='playing');
+
   const runTourAction = async (action: TourAction) => {
-    const corners: [number, number][] = [[.12,.32],[.70,.32],[.70,.62],[.12,.62]];
+    const corners = DEMO_BED_POINTS;
     switch (action) {
       case 'draw': await handleOpenZoneEditor(); break;
       case 'name': setAreaName('Bed'); break;
@@ -852,7 +899,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
     videoRef.current?.pause();
     setTourReady(false); setTourPlaying(false); setSourceError(null);
     setSourceTab("clip"); setSelectedClipId(DEMO_CLIPS[0]!.id); setUploadedFile(null);
-    setStrictLocal(true); setAckAlert(null); setRightTab("trace"); setSceneZones({});
+    setStrictLocal(false); setAckAlert(null); setRightTab("trace"); setSceneZones({});
     setRunNonce(n=>n+1); setTourKey(n=>n+1);
   };
   const blockGuidedInput = (event: React.SyntheticEvent) => {
@@ -862,7 +909,13 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
 
   return (
     <div className={"min-h-screen bg-[#f5f1eb] text-[#171C26] " + (guidedMode ? "pb-44 guided-app" : "")} onClickCapture={blockGuidedInput} onKeyDownCapture={blockGuidedInput}>
-      {guidedMode ? <GuidedTour key={tourKey} ready={tourReady} error={sourceError} hasAlert={alerts.length>0} clipEnded={playbackState==="ended"}
+      {faceChoice === null && <SetupDialog title="Before we start" onCancel={() => setFaceChoice(false)}>
+        <p className="text-sm leading-6">Would you like to enable face recognition? It collects face samples so you can review them and assign names. In this sandbox, samples stay in this tab and disappear when you leave or change the input.</p>
+        <p className="mt-3 text-sm text-slate-600">This is optional. Body tracking and alerts work without it. Only enable it for people who have agreed. The guided animation does not collect faces.</p>
+        <p className="mt-3 text-sm text-slate-600">Hybrid AI is the default: local AI checks first, then cloud may review uncertain events using sampled images. You can switch to Strict local AI below.</p>
+        <div className="mt-6 flex flex-wrap gap-3"><button autoFocus onClick={() => setFaceChoice(false)} className="rounded-lg border border-slate-300 px-4 py-3 font-semibold">Continue without faces</button><button onClick={() => setFaceChoice(true)} className="rounded-lg bg-teal-800 px-4 py-3 font-semibold text-white">Enable faces and continue</button></div>
+      </SetupDialog>}
+      {guidedMode ? <GuidedTour key={tourKey} strictLocal={strictLocal} ready={tourReady} error={sourceError} hasAlert={alerts.length>0} clipEnded={playbackState==="ended"}
         run={runTourAction} onRestart={restartTour}
         onTakeControl={()=>{videoRef.current?.pause();setGuidedMode(false);setTourPlaying(false);}}
         onPlayback={(playing,action)=>{setTourPlaying(playing);if(playing && action==="watch") void videoRef.current?.play().catch(e=>setSourceError(String(e)));else videoRef.current?.pause();}}/> : <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white/95 backdrop-blur-md">
@@ -899,11 +952,17 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
       </header>}
 
       <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        {/* Top Controls Card: Video Source + Simulated Clock */}
+        <section aria-label="AI setup" className="rounded-2xl border border-[#E5E1D8] bg-white p-4">
+          <h2 className="mb-3 text-base font-semibold">1. Choose your AI mode</h2>
+          <TelemetryBar modeOnly counters={counters} strictLocal={strictLocal} onToggleStrictLocal={setStrictLocal}/>
+          <p className="mt-3 text-sm text-slate-600">{strictLocal ? 'Vision and AI review stay on this device. Cloud AI is off.' : 'Vision detects movement, on-device AI reviews it first, and cloud helps when that review is uncertain or disagrees. Cloud review can use sampled images from the recent two minutes.'}</p>
+        </section>
+        {/* Input source */}
         <section
           aria-label="Sandbox source and simulated clock controls"
           className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs"
         >
+          <h2 className="mb-3 text-base font-semibold">2. Choose an input source</h2>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             {/* Source Picker */}
             <div className="flex flex-wrap items-center gap-2">
@@ -1006,6 +1065,11 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                 </div>
               )}
 
+              {sourceTab === 'webcam' && <div className="flex flex-wrap items-center gap-2">
+                <label className="text-sm">Connected camera <select aria-label="Connected camera" value={cameraId} onChange={e => setCameraId(e.target.value)} className="ml-2 rounded-lg border p-3"><option value="">Default camera</option>{cameras.filter(c => c.deviceId).map((c,i) => <option key={c.deviceId} value={c.deviceId}>{c.label || `Camera ${i+1}`}</option>)}</select></label>
+                <button onClick={() => void refreshCameras()} className="rounded-lg border px-3 py-3 text-sm">Refresh cameras</button>
+                <p className="w-full text-xs text-slate-500">Connect a USB webcam, allow camera access, then select it here.</p>{cameraError && <p role="status">{cameraError}</p>}
+              </div>}
               {sourceTab === 'upload' && (
                 <div className="flex min-w-0 flex-wrap items-center gap-2"><button
                   type="button"
@@ -1019,7 +1083,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               )}
             </div>
 
-            <div className="flex items-center gap-4"><div><p className="text-xs text-slate-500">{sourceTab === "webcam" ? "Camera elapsed" : "Clip position"}</p><p className="font-mono text-xl font-semibold text-violet-900">{clipTime(clipSeconds)}{sourceTab !== "webcam" && <span className="text-sm text-slate-400"> / {clipTime(clipDuration)}</span>}</p></div><details className="text-xs text-slate-500"><summary className="cursor-pointer">Test time-based rules</summary><label>Clip starts at <input aria-label="Custom simulated time" type="time" value={simTimeHHMM} onChange={e=>setSimTimeHHMM(e.target.value || "12:00")} className="mt-2 rounded border p-2"/></label><p className="mt-2 max-w-48">Only for scheduled-rule testing. Playback and incident replay use clip time.</p></details></div>
+            <div className="flex items-center gap-4"><div><p className="text-xs text-slate-500">{sourceTab === "webcam" ? "Camera elapsed" : "Clip position"}</p><p className="font-mono text-xl font-semibold text-teal-900">{clipTime(clipSeconds)}{sourceTab !== "webcam" && <span className="text-sm text-slate-400"> / {clipTime(clipDuration)}</span>}</p></div><details className="text-xs text-slate-500"><summary className="cursor-pointer">Test time-based rules</summary><label>Clip starts at <input aria-label="Custom simulated time" type="time" value={simTimeHHMM} onChange={e=>setSimTimeHHMM(e.target.value || "12:00")} className="mt-2 rounded border p-2"/></label><p className="mt-2 max-w-48">Only for scheduled-rule testing. Playback and incident replay use clip time.</p></details></div>
           </div>
 
           {sourceTab === 'clip' && (
@@ -1028,6 +1092,12 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               {activeClip.description}
             </p>
           )}
+        </section>
+
+        <section aria-label="Scene setup" className="rounded-2xl border border-[#E5E1D8] bg-white p-4">
+          <h2 className="text-base font-semibold">3. Mark the scene</h2>
+          <p className="my-3 text-sm text-slate-600">Mark areas to help Lookout understand the location. Draw your own, or request suggestions and adjust the outlines.</p>
+          <AutoZones key={sceneKey + runNonce} getFrame={async()=>videoRef.current?.videoWidth ? (await grabFrame(videoRef.current,{longSide:768,quality:.8})).base64 : null} onApply={items=>setZones([...zones,...items].slice(0,16))} strictLocal={strictLocal} cloudAllowed={!strictLocal} config={config} telemetry={telemetryStore}/>
         </section>
 
         {incidentNotice && <IncidentNotice key={incidentNotice.id} title={incidentNotice.title} detail={incidentNotice.detail} preview persistent={guidedMode} onDismiss={()=>setIncidentNotice(null)} onOpen={()=>{setPreviewId(incidentNotice.id);setIncidentNotice(null);}}/>}
@@ -1043,14 +1113,15 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           />
         )}
 
+        {outlineEdit && <ZoneShapeEditor key={outlineEdit.zone.id} zone={outlineEdit.zone} image={outlineEdit.image} onCancel={()=>setOutlineEdit(null)} onSave={updated=>{setZones(zones.map(z=>z.id===updated.id?updated:z));setOutlineEdit(null);}}/>}
         {/* Main 60/40 Layout */}
         <div className="grid items-start gap-6 lg:grid-cols-[180px_minmax(0,1fr)_300px] 2xl:grid-cols-[210px_minmax(0,1fr)_340px]">
-          <div className="order-2 lg:order-1"><AreaPanel zones={zones} onChange={setZones} drawing={drawingArea} onDrawingChange={v => {if (v) videoRef.current?.pause(); setDrawingArea(v); setAreaPoints([]);}} points={areaPoints.length} onUndo={() => setAreaPoints(p => p.slice(0, -1))} onSave={saveArea} name={areaName} onName={setAreaName} type={areaType} onType={setAreaType}/></div>
+          <div className="order-2 space-y-4 lg:order-1"><AreaPanel zones={zones} onChange={setZones} onEdit={zone => void editOutline(zone)} drawing={drawingArea} onDrawingChange={v => {if (v) videoRef.current?.pause(); setDrawingArea(v); setAreaPoints([]);}} points={areaPoints.length} onUndo={() => setAreaPoints(p => p.slice(0, -1))} onSave={saveArea} name={areaName} onName={setAreaName} type={areaType} onType={setAreaType}/></div>
           {/* Camera workspace */}
           <div className="order-1 min-w-0 space-y-4 lg:order-2">
             <section
               aria-label="Sandbox vision stage"
-              className="overflow-hidden rounded-3xl border border-slate-800 bg-[#0B111B] text-slate-100 shadow-lg ring-4 ring-violet-100"
+              className="overflow-hidden rounded-3xl border border-slate-800 bg-[#0B111B] text-slate-100 shadow-lg ring-4 ring-teal-100"
             >
               {/* Stage Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#121A28] px-4 py-2.5">
@@ -1093,6 +1164,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                 </div>
 
                 <ZoneOverlay zones={zones} showLabels />
+                <FaceOverlay faces={people.faces}/>
                 {drawingArea && <svg aria-label="Draw area on video" role="img" viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full cursor-crosshair" onClick={e => {const r=e.currentTarget.getBoundingClientRect(); setAreaPoints(p => [...p, [(e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height]]);}}>
                   <polygon points={areaPoints.map(p => p.map(v => v*100).join(',')).join(' ')} fill="rgba(45,212,191,.2)" stroke="#2dd4bf" strokeWidth=".3"/>
                   {areaPoints.map((p,i)=><circle key={i} cx={p[0]*100} cy={p[1]*100} r=".7" fill="white"/>)}
@@ -1147,9 +1219,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               </div>
             </section>
 
-            <p className="text-sm leading-6 text-slate-600">Images stay on this device while Strict local is on. If you turn it off, an uncertain event may send up to six sampled images from the available recent two minutes for cloud review. It does not upload a continuous video clip.</p>
+
             {/* TelemetryBar */}
-            <TelemetryBar
+            <TelemetryBar showMode={false}
               counters={counters}
               entries={traceEntries}
               strictLocal={strictLocal}
@@ -1228,7 +1300,12 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
 
             {/* Tab 1: Behind the scenes */}
             {rightTab === 'trace' && (
-<div className="space-y-3"><ActivityFeed events={recentEvents} entries={traceEntries} clipTimeline={sourceTab !== "webcam"}/><details className="rounded-xl border border-slate-200 bg-white p-4"><summary className="cursor-pointer text-sm text-slate-500">Technical details</summary><BehindTheScenesTrace entries={traceEntries} counters={counters} tz={homeTz}/></details></div>
+<ActivityFeed events={recentEvents} entries={traceEntries} notes={notes} alerts={alerts} tz={homeTz}
+                  clipTimeline={sourceTab !== "webcam"}
+                  timeLabel={sourceTab !== "webcam" ? at => clipTime(Math.max(0, (at - simClockEpochMs(seed.simulatedDay, simTimeRef.current, homeTz)) / 1000)) : undefined}
+                  onOpenAlert={alert => setPreviewId(alert.id)} onAcknowledge={alert => setAckAlert(alert)}
+                  technicalDetails={<details className="mt-3 rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm text-slate-500">Technical details</summary><BehindTheScenesTrace entries={traceEntries} counters={counters} tz={homeTz}/></details>}/>
+
             )}
 
             {/* Tab 2: Live Alerts */}
@@ -1248,7 +1325,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                       compact
                       onAcknowledge={() => setAckAlert(alert)}
                       onDetails={() => setPreviewId(alert.id)}
-                      timeLabel={sourceTab !== "webcam" ? "Clip " + clipTime(incidentMedia[alert.id]?.at ?? 0) : undefined}
+                      timeLabel={sourceTab !== "webcam" ? clipTime(incidentMedia[alert.id]?.at ?? 0) : undefined}
                     />
                   ))
                 )}
@@ -1497,6 +1574,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             <Disclaimer compact />
           </aside>
         </div>
+        {!guidedMode && <PeoplePanel state={people.state} store={peopleStore} local status={people.status} faces={people.faces}/>}
       </main>
 
       {/* AckSheet for sandbox alerts */}

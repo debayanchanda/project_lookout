@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^0.10.22",
+    "@vladmandic/human": "3.3.6",
     "firebase": "^13.4.0",
     "lucide-react": "^0.475.0",
     "qrcode": "^1.5.4",

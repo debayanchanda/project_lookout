@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Landmark } from '@/types/app';
 import {
   Tracker,
+  assignDetections,
   TRACK_MATCH_RADIUS,
   computeBoundingBox,
   computeHipCenter,
@@ -116,4 +117,19 @@ describe('Tracker', () => {
     const matched = next.find((tr) => tr.lostForMs === 0)!;
     expect(matched.id).toBe(tallId);
   });
+});
+
+it('globally assigns both people when greedy nearest matching would lose one', () => {
+ const pairs=[{trackId:'A',detIndex:0,dist:.05,iou:1},{trackId:'A',detIndex:1,dist:.08,iou:1},{trackId:'B',detIndex:0,dist:.06,iou:1}];
+ const assigned=assignDetections(pairs,['A','B'],2);
+ expect(assigned.map(p=>[p.trackId,p.detIndex])).toEqual([['A',1],['B',0]]);
+});
+it('preserves motion identity through a crossing even when detection order reverses',()=>{
+ const tracker=new Tracker();
+ const start=tracker.update({t:0,poses:[makePersonPose(.3,.5),makePersonPose(.7,.5)]});
+ const rightward=start[0].id,leftward=start[1].id;
+ tracker.update({t:200,poses:[makePersonPose(.4,.5),makePersonPose(.6,.5)]});
+ const crossed=tracker.update({t:500,poses:[makePersonPose(.45,.5),makePersonPose(.55,.5)]});
+ expect(crossed.find(t=>t.id===rightward)?.hipCenter[0]).toBeCloseTo(.55);
+ expect(crossed.find(t=>t.id===leftward)?.hipCenter[0]).toBeCloseTo(.45);
 });

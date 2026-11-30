@@ -1,3 +1,6 @@
+import { createPeopleStore } from '@/people/store';
+import { usePeopleState } from '@/people/usePeople';
+import { PeoplePanel } from '@/people/PeoplePanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -43,7 +46,7 @@ import { formatRelativeAge, usePortalSession } from './usePortalSession';
 const AI_READINESS_LABEL: Record<AiReadiness, string> = {
   ready: 'Ready',
   downloading: 'Downloading',
-  unavailable: 'Cloud fallback',
+  unavailable: 'Unavailable',
 };
 
 const CAMERA_LABEL: Record<'ok' | 'offline' | 'paused', string> = {
@@ -66,6 +69,8 @@ export function Dashboard() {
   const {
     homeId,
     routeHomeId,
+    isDemo,
+    members,
     home,
     alerts,
     openAlerts,
@@ -87,6 +92,8 @@ export function Dashboard() {
     triggerPrivacy,
   } = usePortalSession();
 
+  const peopleStore=useMemo(()=>createPeopleStore(homeId,isDemo),[homeId,isDemo]);
+  const peopleState=usePeopleState(peopleStore);
   const [privacyMenuOpen, setPrivacyMenuOpen] = useState(false);
   const [privacyBusy, setPrivacyBusy] = useState(false);
   const privacyMenuRef = useRef<HTMLDivElement | null>(null);
@@ -794,6 +801,7 @@ export function Dashboard() {
           </div>
         </div>
       )}
+      <PeoplePanel state={peopleState} store={peopleStore} local={isDemo} canManage={members.some(m=>m.id===currentUid&&m.role!=="hub")}/>
     </div>
   );
 }

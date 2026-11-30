@@ -31,6 +31,15 @@ describe('Firebase tenant and field permissions', () => {
       await setDoc(doc(admin,'homes/home/alerts/alert'),alert);
     });
   });
+  it('isolates face data to home members and requires server-validated enrollment writes',async()=>{
+    for(const path of ['people/person','pendingFaces/sample','recognition/config']) {
+      await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'homes/home/'+path),{enabled:true}));
+      for(const uid of ['owner','hub','carer'])await assertSucceeds(getDoc(at(uid,'homes/home/'+path)));
+      await assertFails(getDoc(at('outsider','homes/home/'+path)));
+      await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),'homes/home/'+path)));
+      for(const uid of ['owner','hub','carer'])await assertFails(setDoc(at(uid,'homes/home/'+path),{enabled:false}));
+    }
+  });
   it('denies unauthenticated reads and collection listing',async()=>{
     const anon=env.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anon,'homes/home')));

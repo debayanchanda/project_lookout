@@ -151,7 +151,7 @@ describe('demo/seed', () => {
 
     const home = await result.repos.homes.get(result.homeId);
     expect(home?.demo).toBe(true);
-    expect(home?.zones).toHaveLength(5);
+    expect(home?.zones).toHaveLength(0);
   });
 
   it('ensureDemoHome falls back cleanly if createDemo throws while signed in', async () => {

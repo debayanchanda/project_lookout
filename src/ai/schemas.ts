@@ -44,7 +44,27 @@ export type {
   VisualRuleOutput,
 };
 
+export interface ZoneSuggestionOutput {
+  zones: Array<{name:string;type:'normal'|'bed'|'sofa'|'exit'|'ignore';points:Array<{x:number;y:number}>;confidence:'confident'|'uncertain'}>;
+}
+const zoneSuggestionZod: ZodType<ZoneSuggestionOutput> = z.object({zones:z.array(z.object({
+  name:z.string().min(1).max(80),type:z.enum(['normal','bed','sofa','exit','ignore']),
+  points:z.array(z.object({x:z.number().finite().min(0).max(1),y:z.number().finite().min(0).max(1)}).strict()).min(3).max(8),
+  confidence:z.enum(['confident','uncertain']),
+}).strict()).max(8)}).strict();
+const zoneSuggestionFirebase = Schema.object({properties:{zones:Schema.array({items:Schema.object({properties:{
+  name:Schema.string(),type:Schema.enumString({enum:['normal','bed','sofa','exit','ignore']}),
+  points:Schema.array({items:Schema.object({properties:{x:Schema.number(),y:Schema.number()}})}),
+  confidence:Schema.enumString({enum:['confident','uncertain']}),
+}})})}});
+const zoneSuggestionJson = {type:'object',properties:{zones:{type:'array',maxItems:8,items:{type:'object',properties:{
+  name:{type:'string'},type:{type:'string',enum:['normal','bed','sofa','exit','ignore']},
+  points:{type:'array',minItems:3,maxItems:8,items:{type:'object',properties:{x:{type:'number',minimum:0,maximum:1},y:{type:'number',minimum:0,maximum:1}},required:['x','y'],additionalProperties:false}},
+  confidence:{type:'string',enum:['confident','uncertain']},
+},required:['name','type','points','confidence'],additionalProperties:false}}},required:['zones'],additionalProperties:false};
+
 export interface TaskOutputMap {
+  zoneSuggestion: ZoneSuggestionOutput;
   fallCheck: FallCheckOutput;
   visualRule: VisualRuleOutput;
   note: NoteOutput;
@@ -54,6 +74,7 @@ export interface TaskOutputMap {
 }
 
 export const TASK_TO_ROUTE_TASK: Record<AiTaskName, RouteStep['task']> = {
+  zoneSuggestion: 'zone_suggestion',
   fallCheck: 'fall_check',
   visualRule: 'visual_rule',
   note: 'note',
@@ -429,6 +450,7 @@ const summaryJsonSchema: Record<string, unknown> = {
 // ---------- Exported registry & parser ----------
 
 export const schemas: { [K in AiTaskName]: TaskSchemaBundle<TaskOutputMap[K]> } = {
+  zoneSuggestion: {firebase:zoneSuggestionFirebase,jsonSchema:zoneSuggestionJson,zod:zoneSuggestionZod},
   fallCheck: {
     firebase: fallCheckFirebase,
     jsonSchema: fallCheckJsonSchema,
@@ -483,6 +505,8 @@ export function parseOutput<T extends AiTaskName>(
     return { ok: false, error: 'Empty model output' };
   }
 
+  // Bound validation work before parsing untrusted model output.
+  if (text.length > 64_000) return {ok:false,error:'Model output exceeds 64 KB'};
   const cleaned = stripCodeFences(text);
   let parsed: unknown;
   try {

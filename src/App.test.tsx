@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/ai/availability', () => ({
+  getGlobalLanguageModel: vi.fn(()=>undefined),
   getAvailability: vi.fn(async () => ({ text: 'unavailable', image: 'unavailable' })),
   getDetailedAvailability: vi.fn(async () => ({ text: 'unavailable', image: 'unavailable' })),
   watchAvailability: vi.fn(() => () => {}),

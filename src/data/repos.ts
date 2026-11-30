@@ -336,6 +336,7 @@ function buildNoteCreatePayload(note: Omit<NoteDoc, 'serverAt'>): Record<string,
         ? Math.max(0, Math.min(3_600_000, Math.round(note.latencyMs)))
         : undefined,
     simulated: note.simulated,
+    trackId: note.trackId,
   });
 }
 

@@ -24,8 +24,8 @@ const ROUTE_STYLE: Record<
   },
   in_cloud: {
     Icon: Cloud,
-    lightClass: 'text-indigo-900',
-    darkClass: 'text-indigo-200',
+    lightClass: 'text-blue-900',
+    darkClass: 'text-blue-200',
   },
   pose_only: {
     Icon: Activity,
@@ -54,7 +54,7 @@ export function RouteBadge({
         compact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
       } ${dark ? darkClass : lightClass} ${className}`}
     >
-      <Icon className={compact ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'} aria-hidden="true" />
+      <span className={`inline-flex shrink-0 rounded-md p-1 ${route==='on_device' ? dark?'bg-teal-900':'bg-teal-100' : route==='in_cloud' ? dark?'bg-blue-900':'bg-blue-100' : dark?'bg-slate-800':'bg-slate-100'}`}><Icon className="h-4 w-4" aria-hidden="true" /></span>
       <span>{label}</span>
     </span>
   );

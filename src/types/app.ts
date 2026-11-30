@@ -197,6 +197,7 @@ export interface Episode {
 // ---------- AI Tasks & Router ----------
 
 export type AiTaskName =
+  | 'zoneSuggestion'
   | 'fallCheck'
   | 'visualRule'
   | 'note'

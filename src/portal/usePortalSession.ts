@@ -40,7 +40,7 @@ import {
 } from '@/data/repos';
 import {
   DEMO_SESSION_KEY,
-  createDemoSeedData,
+  createEmptySessionData,
   ensureDemoHome,
 } from '@/demo/seed';
 
@@ -149,69 +149,6 @@ function writeLocalThumbnailsPref(homeId: string, enabled: boolean): void {
   }
 }
 
-async function seedDemoPortalExtras(
-  repos: LookoutRepos,
-  homeId: string,
-  ownerUid: string,
-): Promise<void> {
-  // Add realistic demo contacts & paired hub member only if none exist yet
-  let hasContacts = false;
-  const unsubContacts = repos.contacts.watch(homeId, (list) => {
-    hasContacts = list.length > 0;
-  });
-  unsubContacts();
-
-  if (!hasContacts) {
-    try {
-      await repos.contacts.upsert(homeId, 'contact-demo-main', {
-        name: 'Priya',
-        role: 'main',
-        channels: {
-          email: 'priya@example.com',
-          telegramChatId: 'demo-chat-priya',
-          pushUid: ownerUid,
-        },
-        verified: { email: true, telegram: true },
-      });
-      await repos.contacts.upsert(homeId, 'contact-demo-backup', {
-        name: 'Arjun',
-        role: 'backup',
-        channels: {
-          email: 'arjun@example.com',
-        },
-        verified: { email: true, telegram: false },
-      });
-    } catch {
-      // Ignore if rules block demo contact writes
-    }
-  }
-
-  // Ensure a paired Hub member shows up in Settings -> Devices for local memory demos
-  if ('seedRaw' in repos && typeof (repos as { seedRaw?: unknown }).seedRaw === 'function') {
-    const existingMembers = await repos.members.list(homeId);
-    if (!existingMembers.some((m) => m.role === 'hub')) {
-      (
-        repos as LookoutRepos & {
-          seedRaw: (data: {
-            members: Record<string, Record<string, MemberDoc>>;
-          }) => void;
-        }
-      ).seedRaw({
-        members: {
-          [homeId]: {
-            'demo-hub-device': {
-              role: 'hub',
-              displayName: 'Living room laptop (Demo Hub)',
-              fcmTokens: [],
-              joinedAt: msToTimestamp(Date.now() - 86_400_000),
-            },
-          },
-        },
-      });
-    }
-  }
-}
-
 export function PortalSessionProvider({
   homeId: homeIdProp,
   repos: reposProp,
@@ -274,6 +211,9 @@ export function PortalSessionProvider({
     return () => window.clearInterval(id);
   }, []);
 
+  const currentHomeRef = useRef(home);
+  currentHomeRef.current = home;
+
   // Build HybridRouter (respecting injected router for tests)
   const router = useMemo<HybridRouter>(() => {
     if (routerProp) return routerProp;
@@ -283,6 +223,7 @@ export function PortalSessionProvider({
       getAvailability,
       config,
       telemetry,
+      getPolicy:()=>({strictLocal:currentHomeRef.current?.settings.strictLocal??true,privacy:!currentHomeRef.current || (timestampToMs(currentHomeRef.current.privacyUntil)??0)>Date.now(),cloudFramesAllowed:currentHomeRef.current?.settings.cloudFramesAllowed??false}),
       reserveCloudUsage: (frames) => isDemo
         ? Promise.resolve(true) : reserveCloudUsage(resolvedHomeId, frames),
     });
@@ -404,7 +345,7 @@ export function PortalSessionProvider({
           const buildLocalDemoFallback = () => {
             const mem = createMemoryRepos();
             const fallbackHomeId = 'demo-local-home';
-            const seedData = createDemoSeedData({
+            const seedData = createEmptySessionData({
               ownerUid: LOCAL_DEMO_UID,
               tz: 'Asia/Kolkata',
             });
@@ -457,7 +398,7 @@ export function PortalSessionProvider({
             }),
           ]);
           if (!active) return;
-          await seedDemoPortalExtras(demoRes.repos, demoRes.homeId, demoRes.uid);
+
           if (!active) return;
           setActiveRepos(demoRes.repos);
           setResolvedHomeId(demoRes.homeId);

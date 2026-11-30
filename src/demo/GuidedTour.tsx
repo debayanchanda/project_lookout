@@ -2,16 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MousePointer2, Pause, Play, RotateCcw, ShieldCheck, ArrowRight } from 'lucide-react';
 import './walkthrough.css';
+import { DEMO_BED_POINTS } from '@/vision/source';
 
 export const TOUR_STEPS = [
   { id:'intro', title:'Start with your camera', text:'This is the actual sandbox. First, mark the bed so resting there is expected.', target:'[data-guide="mark-area"]', ms:2200 },
   { id:'draw', title:'Mark a resting area', text:'Open the area tool, give it a name, and choose what it represents.', target:'[data-guide="area-name"]', ms:1300 },
   { id:'name', title:'Name it “Bed”', text:'These are the same controls you will use yourself.', target:'[data-guide="area-name"]', ms:1300 },
   { id:'purpose', title:'Choose Bed', text:'A low posture inside this area is treated as resting.', target:'[data-guide="area-purpose"]', ms:1500 },
-  { id:'corner1', title:'Outline the furniture', text:'Click the corners of the bed, leaving the floor outside the area.', target:'[aria-label="Draw area on video"]', x:.12,y:.32,ms:850 },
-  { id:'corner2', title:'Outline the furniture', text:'Keep the area close to the furniture.', target:'[aria-label="Draw area on video"]', x:.70,y:.32,ms:850 },
-  { id:'corner3', title:'Outline the furniture', text:'The area belongs only to this camera view.', target:'[aria-label="Draw area on video"]', x:.70,y:.62,ms:850 },
-  { id:'corner4', title:'Outline the furniture', text:'Four corners are marked. Now save the area.', target:'[aria-label="Draw area on video"]', x:.12,y:.62,ms:1000 },
+  { id:'corner1', title:'Outline the furniture', text:'Include space above the bed for a resting body, leaving the floor outside.', target:'[aria-label="Draw area on video"]', x:DEMO_BED_POINTS[0][0],y:DEMO_BED_POINTS[0][1],ms:850 },
+  { id:'corner2', title:'Outline the furniture', text:'Keep the area close to the furniture.', target:'[aria-label="Draw area on video"]', x:DEMO_BED_POINTS[1][0],y:DEMO_BED_POINTS[1][1],ms:850 },
+  { id:'corner3', title:'Outline the furniture', text:'The area belongs only to this camera view.', target:'[aria-label="Draw area on video"]', x:DEMO_BED_POINTS[2][0],y:DEMO_BED_POINTS[2][1],ms:850 },
+  { id:'corner4', title:'Outline the furniture', text:'Four corners are marked. Now save the area.', target:'[aria-label="Draw area on video"]', x:DEMO_BED_POINTS[3][0],y:DEMO_BED_POINTS[3][1],ms:1000 },
   { id:'save', title:'Save the area', text:'The bed is now part of this scene’s configuration.', target:'[aria-label="Areas in this scene"]',ms:1800 },
   { id:'watch', title:'Watch actual detection', text:'The real vision model is running on this clip. We wait for its alert before continuing.', target:'[aria-label="Sandbox vision stage"]',ms:0,waitForAlert:true },
   { id:'notification', title:'A real incident was created', text:'This notification came from the detector. Open it to see the caregiver view.', target:'[data-guide="open-incident"]',ms:3300 },
@@ -24,6 +25,7 @@ export const TOUR_STEPS = [
 ] as const;
 export type TourAction = typeof TOUR_STEPS[number]['id'];
 export interface GuidedTourProps {
+  strictLocal?: boolean;
   ready:boolean; error:string|null; hasAlert:boolean; clipEnded:boolean;
   run:(action:TourAction)=>void|Promise<void>;
   onPlayback:(playing:boolean, action:TourAction|undefined)=>void;
@@ -91,7 +93,7 @@ export function GuidedTour(props:GuidedTourProps) {
     </header>
     {playing && props.ready && cursor && !complete && !problem && <div aria-hidden="true" className="guide-pointer pointer-events-none fixed z-[85]" style={{left:cursor.x,top:cursor.y}}><MousePointer2 className="h-7 w-7 fill-white text-slate-950 drop-shadow-lg"/><span className="guide-click"/></div>}
     <aside aria-label="Walkthrough narration" className="fixed inset-x-3 bottom-3 z-[90] mx-auto max-w-3xl rounded-xl border border-teal-800 bg-[#123d36] px-5 py-4 text-white shadow-2xl sm:inset-x-6">
-      <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-wider text-teal-200"><span>{complete?'You’re ready to take over':!props.ready?'Preparing the actual app':('Step '+(index+1)+' / '+TOUR_STEPS.length)}</span><span>Live walkthrough · local only</span></div>
+      <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-wider text-teal-200"><span>{complete?'You’re ready to take over':!props.ready?'Preparing the actual app':('Step '+(index+1)+' / '+TOUR_STEPS.length)}</span><span>Live walkthrough · {props.strictLocal ? 'local only' : 'hybrid AI'}</span></div>
       <h1 className="mt-1.5 text-base font-semibold" aria-live="polite">{problem?'This run needs attention':complete?'Continue on this same screen':!props.ready?'Loading camera and vision model…':step.title}</h1>
       <p className="mt-1 text-sm leading-relaxed text-teal-50">{problem || (complete?'Your area, incident, acknowledgement, and answers are still here. Choose Try it yourself to use the controls.':!playing?(index===0?'Press Play demo. The cursor will use the real controls while you watch.':'Paused. '+step.text):step.text)}</p>
     </aside>

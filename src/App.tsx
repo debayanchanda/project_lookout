@@ -1,3 +1,4 @@
+import {BackgroundModelPreparation} from '@/ai/useModelPreparation';
 import { Component, Suspense, lazy, type ErrorInfo, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Landing } from '@/pages/Landing';
@@ -89,6 +90,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
 export function App() {
   return (
     <AppErrorBoundary>
+      <BackgroundModelPreparation/>
       <Suspense fallback={<RouteLoading />}>
         <Routes>
           <Route path="/" element={<Landing />} />

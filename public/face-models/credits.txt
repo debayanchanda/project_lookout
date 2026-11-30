@@ -1,0 +1,4 @@
+Human 3.3.6 by Vladimir Mandic. Bundled model files from the pinned npm package. Model provenance: https://github.com/vladmandic/human/wiki/Models
+Face detector: BlazeFace; mesh: MediaPipe FaceMesh; descriptor: faceres (FaceRes). Runtime loads only these local assets. No external model CDN.
+
+Original model sources: https://github.com/google/mediapipe (BlazeFace, FaceMesh); https://github.com/HSE-asavchenko/HSE_FaceRec_tf (FaceRes). Only embeddings are used; age and gender outputs are discarded.

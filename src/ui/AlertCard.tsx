@@ -35,14 +35,14 @@ const SEVERITY_CONFIG: Record<
   urgent: {
     label: 'Urgent',
     Icon: AlertOctagon,
-    badgeClass: 'border-rose-300 bg-rose-50 text-rose-900',
-    accentClass: 'border-l-rose-600',
+    badgeClass: 'border-red-300 bg-red-50 text-red-900',
+    accentClass: 'border-l-red-600',
   },
   check_in: {
     label: 'Check-in',
     Icon: AlertTriangle,
-    badgeClass: 'border-amber-300 bg-amber-50 text-amber-950',
-    accentClass: 'border-l-amber-500',
+    badgeClass: 'border-red-300 bg-red-50 text-red-950',
+    accentClass: 'border-l-red-500',
   },
   info: {
     label: 'Info',
@@ -63,7 +63,7 @@ const STATUS_CONFIG: Record<
   open: {
     label: 'Open',
     Icon: CircleDot,
-    pillClass: 'border-rose-200 bg-rose-50 text-rose-900',
+    pillClass: 'border-red-200 bg-red-50 text-red-900',
   },
   acknowledged: {
     label: 'Acknowledged',
@@ -83,7 +83,7 @@ const STATUS_CONFIG: Record<
   unanswered: {
     label: 'Unanswered',
     Icon: AlertCircle,
-    pillClass: 'border-amber-300 bg-amber-50 text-amber-950',
+    pillClass: 'border-red-300 bg-red-50 text-red-950',
   },
 };
 
@@ -149,7 +149,7 @@ export function AlertCard({
 
           {alert.sentLate === true && (
             <span
-              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-950"
+              className="inline-flex items-center gap-1 rounded-full border border-red-300 bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-950"
               title="Detected while the home computer was offline and synced later."
             >
               <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

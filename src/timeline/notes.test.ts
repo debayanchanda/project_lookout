@@ -158,3 +158,16 @@ describe('timeline/notes', () => {
     expect(allNotes[1]!.summary).toContain('hallway');
   });
 });
+
+it('writes observed events immediately and keeps two people separate through departures',async()=>{
+ const repos=createMemoryRepos();const generate=vi.fn(()=>new Promise<never>(()=>{}));
+ const writer=new NoteWriter({repos,homeId:'home',generateAiNote:generate,heartbeatMs:100,emptyThresholdMs:50});
+ let notes:WithId<NoteDoc>[]=[];const stop=repos.notes.watchRange('home',0,99999,n=>{notes=n;});
+ for(const trackId of ['A','B'])await writer.onEvent({type:'person_arrived',trackId,t:0,detectedAt:1000,posture:'sitting'});
+ expect(generate).not.toHaveBeenCalled();expect(notes).toHaveLength(2);
+ await writer.tick(101,1101,{personVisible:true,subjects:[{trackId:'A',posture:'sitting'},{trackId:'B',posture:'sitting'}]});
+ expect(notes).toHaveLength(2);expect(new Set(notes.map(n=>n.trackId))).toEqual(new Set(['A','B']));
+ await writer.onEvent({type:'person_left',trackId:'A',t:110,detectedAt:1110});
+ await writer.tick(170,1170);
+ expect(notes.some(n=>n.activity==='No one in view')).toBe(false);stop();
+});

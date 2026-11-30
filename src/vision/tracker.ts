@@ -114,9 +114,23 @@ interface MatchPair {
   iou: number;
 }
 
+export function assignDetections(pairs:MatchPair[],trackIds:string[],count:number):MatchPair[] {
+  if(count>8) return pairs; // MediaPipe is configured for four; guard pathological custom inputs.
+  let states=new Map<number,{cost:number;pairs:MatchPair[]}>([[0,{cost:0,pairs:[]}]]);
+  for(const id of trackIds){const next=new Map(states);for(const [mask,state] of states){
+    for(const pair of pairs.filter(p=>p.trackId===id)){
+      if(mask & (1<<pair.detIndex))continue;
+      const key=mask|(1<<pair.detIndex),cost=state.cost+pair.dist+(1-pair.iou)*.002;
+      if(!next.has(key)||cost<next.get(key)!.cost)next.set(key,{cost,pairs:[...state.pairs,pair]});
+    }
+  }states=next;}
+  return [...states.values()].sort((a,b)=>b.pairs.length-a.pairs.length||a.cost-b.cost)[0]?.pairs??[];
+}
+
 export class Tracker {
   private readonly tracks = new Map<string, Track>();
   private nextId = 1;
+  private velocity = new Map<string,[number,number]>();
   private readonly matchRadius: number;
   private readonly removeAfterMs: number;
 
@@ -146,15 +160,20 @@ export class Tracker {
     for (const [trackId, track] of this.tracks.entries()) {
       for (let i = 0; i < detections.length; i++) {
         const det = detections[i];
+        const velocity=this.velocity.get(trackId)??[0,0];
+        const dt=Math.min(.5,Math.max(0,(frame.t-track.lastSeenAt)/1000));
         const dist = Math.hypot(
-          det.hipCenter[0] - track.hipCenter[0],
-          det.hipCenter[1] - track.hipCenter[1],
+          det.hipCenter[0] - (track.hipCenter[0]+velocity[0]*dt),
+          det.hipCenter[1] - (track.hipCenter[1]+velocity[1]*dt),
         );
-        if (dist <= this.matchRadius) {
+        const observedDistance = Math.hypot(det.hipCenter[0]-track.hipCenter[0], det.hipCenter[1]-track.hipCenter[1]);
+        // Prediction ranks crossing candidates; a person stopping or turning must
+        // still match their last observed position after a delayed frame.
+        if (Math.min(dist, observedDistance) <= this.matchRadius) {
           pairs.push({
             trackId,
             detIndex: i,
-            dist,
+            dist: Math.min(dist, observedDistance + .04),
             iou: computeIoU(track.bbox, det.bbox),
           });
         }
@@ -173,7 +192,7 @@ export class Tracker {
     const matchedTracks = new Set<string>();
     const matchedDetections = new Set<number>();
 
-    for (const pair of pairs) {
+    for (const pair of assignDetections(pairs,[...this.tracks.keys()],detections.length)) {
       if (matchedTracks.has(pair.trackId) || matchedDetections.has(pair.detIndex)) {
         continue;
       }
@@ -182,6 +201,8 @@ export class Tracker {
 
       const det = detections[pair.detIndex];
       const track = this.tracks.get(pair.trackId)!;
+      const dt=Math.max(.02,(frame.t-track.lastSeenAt)/1000);
+      this.velocity.set(track.id,[(det.hipCenter[0]-track.hipCenter[0])/dt,(det.hipCenter[1]-track.hipCenter[1])/dt].map(v=>Math.max(-1,Math.min(1,v))) as [number,number]);
       track.landmarks = det.landmarks;
       track.hipCenter = det.hipCenter;
       track.bbox = det.bbox;
@@ -227,7 +248,7 @@ export class Tracker {
     }
 
     fallPairs.sort((a, b) => a.dist - b.dist);
-    for (const pair of fallPairs) {
+    for (const pair of assignDetections(fallPairs,[...this.tracks.keys()].filter(id=>!matchedTracks.has(id)),detections.length)) {
       if (matchedTracks.has(pair.trackId) || matchedDetections.has(pair.detIndex)) {
         continue;
       }
@@ -236,6 +257,8 @@ export class Tracker {
 
       const det = detections[pair.detIndex];
       const track = this.tracks.get(pair.trackId)!;
+      const dt=Math.max(.02,(frame.t-track.lastSeenAt)/1000);
+      this.velocity.set(track.id,[(det.hipCenter[0]-track.hipCenter[0])/dt,(det.hipCenter[1]-track.hipCenter[1])/dt].map(v=>Math.max(-1,Math.min(1,v))) as [number,number]);
       track.landmarks = det.landmarks;
       track.hipCenter = det.hipCenter;
       track.bbox = det.bbox;
@@ -249,6 +272,7 @@ export class Tracker {
       track.lostForMs = Math.max(0, frame.t - track.lastSeenAt);
       if (track.lostForMs > this.removeAfterMs) {
         this.tracks.delete(trackId);
+        this.velocity.delete(trackId);
       }
     }
 
@@ -291,6 +315,7 @@ export class Tracker {
 
   reset(): void {
     this.tracks.clear();
+    this.velocity.clear();
     this.nextId = 1;
   }
 }

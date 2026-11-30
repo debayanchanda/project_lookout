@@ -40,7 +40,7 @@ import {
   homeWallClockToEpochMs,
 } from '@/timeline/timeParse';
 
-export const DEMO_SESSION_KEY = 'lookout_demo_home_id';
+export const DEMO_SESSION_KEY = 'lookout_observed_home_v2_id';
 
 export interface DemoSeedOptions {
   simulatedDay?: string; // YYYY-MM-DD
@@ -48,6 +48,20 @@ export interface DemoSeedOptions {
   ownerUid: string;
   homeName?: string;
   demo?: boolean;
+}
+
+/** Empty runtime session. Synthetic history is reserved for explicit dev fixtures. */
+export function createEmptySessionData(opts: DemoSeedOptions): DemoSeedData {
+  const tz = opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = Date.now();
+  return {
+    tz, simulatedDay: parseSimulatedDay(opts.simulatedDay, tz).label,
+    home: {name: opts.homeName ?? 'My home', timezone: tz, ownerUid: opts.ownerUid,
+      demo: opts.demo ?? true, createdAt: msToTimestamp(now), privacyUntil: null, zones: [],
+      settings: {cloudFramesAllowed: false, alertImagesEnabled: false, strictLocal: true}},
+    zones: [], rules: BUILT_IN_RULES.map(r=>({...r})), notes: [], rollups: [], alerts: [],
+    hubStatus: {hubId:'not-connected',state:'offline',camera:'offline',ai:{text:'unavailable',image:'unavailable'},fps:0,version:'0.1.0'},
+  };
 }
 
 export interface DemoAlertSeed {
@@ -239,7 +253,7 @@ function parseSimulatedDay(
  * Generates deterministic, realistic, kind seed data for a demo or dev home.
  */
 export function createDemoSeedData(opts: DemoSeedOptions): DemoSeedData {
-  const tz = opts.tz ?? 'Asia/Kolkata';
+  const tz = opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const day = parseSimulatedDay(opts.simulatedDay, tz);
   const at = (h: number, m: number) =>
     homeWallClockToEpochMs(day.year, day.month, day.day, h, m, 0, tz);
@@ -582,15 +596,16 @@ export interface EnsureDemoHomeResult {
 }
 
 /**
- * Ensures a seeded demo home exists once per browser session.
+ * Ensures an empty observation session exists once per browser session.
  * Signs in anonymously via Firebase Auth when available, and falls back cleanly
  * to an in-memory `createMemoryRepos()` session if Firebase is unconfigured or offline.
  */
+let localSession: EnsureDemoHomeResult | null = null;
 export async function ensureDemoHome(
   repos: LookoutRepos,
   opts: EnsureDemoHomeOptions = {},
 ): Promise<EnsureDemoHomeResult> {
-  const tz = opts.tz ?? 'Asia/Kolkata';
+  const tz = opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const uid = await signInDemo();
   const cachedHomeId = opts.forceNew ? null : safeSessionGet(DEMO_SESSION_KEY);
 
@@ -610,7 +625,7 @@ export async function ensureDemoHome(
       }
 
       const { homeId } = await repos.homes.createDemo({ timezone: tz });
-      const seedData = await seedDemoHome(repos, homeId, {
+      const seedData = createEmptySessionData({
         ownerUid: uid,
         tz,
         simulatedDay: opts.simulatedDay,
@@ -628,10 +643,11 @@ export async function ensureDemoHome(
     }
   }
 
-  // Offline / unconfigured fallback: self-contained seeded in-memory repos
+  // Offline / unconfigured fallback: empty in-memory observation session
+  if (!opts.forceNew && localSession?.uid === uid) return localSession;
   const mem = createMemoryRepos();
   const homeId = cachedHomeId || 'demo-local-home';
-  const seedData = createDemoSeedData({
+  const seedData = createEmptySessionData({
     ownerUid: uid,
     tz,
     simulatedDay: opts.simulatedDay,
@@ -667,11 +683,12 @@ export async function ensureDemoHome(
   });
 
   safeSessionSet(DEMO_SESSION_KEY, homeId);
-  return {
+  localSession = {
     homeId,
     uid,
     repos: mem,
     seedData,
     offlineFallback: true,
   };
+  return localSession;
 }

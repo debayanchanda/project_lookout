@@ -27,6 +27,7 @@ export interface BehindTheScenesTraceProps {
 }
 
 const TASK_LABELS: Record<RouteStep['task'], string> = {
+  zone_suggestion: 'Area suggestions',
   fall_check: 'Fall check',
   visual_rule: 'Visual rule',
   note: 'Activity note',

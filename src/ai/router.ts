@@ -23,7 +23,7 @@ import {
   type NoteOutput,
   type Policy,
 } from '@/types/app';
-import { inlineDataPart, runTask, textPart, type ModelPorts } from './hybridClient';
+import { inlineDataPart, runTask, textPart, type ModelPort, type ModelPorts } from './hybridClient';
 import { containsJudgementalWording, prompts } from './prompts';
 import {
   CloudConcurrencyLimiter,
@@ -35,6 +35,7 @@ import { TASK_TO_ROUTE_TASK, type TaskOutputMap } from './schemas';
 import { telemetry as defaultTelemetry, type TelemetryStore } from './telemetry';
 
 export interface HybridRouterDeps {
+  getPolicy?: () => Partial<Policy>;
   ports: ModelPorts;
   queue?: OnDeviceQueue;
   cloudLimiter?: CloudConcurrencyLimiter;
@@ -57,6 +58,7 @@ export interface CheckVisualRuleInput {
   question: string;
   poseContext?: string;
   policy: Policy;
+  expectedAnswer?: 'yes' | 'no';
 }
 
 export interface VisualRuleResult {
@@ -155,6 +157,15 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
     catch { return false; }
   };
 
+  // Re-check privacy when a queued request actually executes, including retries.
+  const localPort = (policy: Partial<Policy>): ModelPort => ({
+    defaultRoute: 'on_device',
+    async generate(task, parts, options) {
+      if ({...policy, ...deps.getPolicy?.()}.privacy) throw new Error('Privacy mode is active');
+      return ports.onDevice.generate(task, parts, options);
+    },
+  });
+
   async function safeAvailability(): Promise<Availability> {
     try {
       return await deps.getAvailability();
@@ -175,7 +186,8 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
   // ---------- 1. Fall confirmation (P0) ----------
 
   async function checkFall(input: CheckFallInput): Promise<FallVerdict> {
-    const { frames, poseScore, poseContext, policy } = input;
+    const { frames, poseScore, poseContext } = input;
+    const policy = {...input.policy, ...deps.getPolicy?.()};
     const steps: RouteStep[] = [];
     const strongPose = poseScore > FALL_STRONG_POSE_THRESHOLD;
 
@@ -205,7 +217,7 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
     const escalateToCloud = async (
       reason: EscalationReason,
     ): Promise<FallVerdict> => {
-      if (!canEscalateCloudFrame(policy)) {
+      if (!canEscalateCloudFrame({...policy,...deps.getPolicy?.()})) {
         recordStep(
           steps,
           {
@@ -248,13 +260,18 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
       }
 
       const cloudRes = await cloudLimiter.run(() =>
-        runTask(ports.cloud, 'fallCheck', parts, {
+        canEscalateCloudFrame({...policy,...deps.getPolicy?.()}) ? runTask(ports.cloud, 'fallCheck', parts, {
           timeoutMs: CLOUD_TIMEOUT_MS,
           clock,
           fallbackRoute: 'in_cloud',
           includeImage: true,
-        }),
+        }) : Promise.resolve(null),
       );
+
+      if (!cloudRes) {
+        recordStep(steps, {task: 'fall_check', route:'blocked', reason:'policy_blocked', result:'settings_changed', at:clock.epochMs()});
+        return poseFallback();
+      }
 
       recordStep(
         steps,
@@ -304,10 +321,6 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
           };
     };
 
-    const avail = await safeAvailability();
-    if (avail.image !== 'ready') {
-      return escalateToCloud('no_on_device');
-    }
 
     const sampleFrames = frames.slice(-3);
     if (sampleFrames.length === 0) {
@@ -317,15 +330,15 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
     const scenes: FallScene[] = [];
     let lastReason: string | undefined;
 
-    for (const frame of sampleFrames) {
-      const parts: Part[] = [textPart(userText), makeImagePart(frame)];
+    for (const context of [sampleFrames]) {
+      const parts: Part[] = [textPart(userText + ' Images are chronological; classify the latest frame for the specified target.'), ...context.map(makeImagePart)];
 
       let res;
       try {
         res = await queue.run(
           PRIORITY_FALL,
           () =>
-            runTask(ports.onDevice, 'fallCheck', parts, {
+            runTask(localPort(policy), 'fallCheck', parts, {
               timeoutMs: ON_DEVICE_TIMEOUT_MS,
               clock,
               fallbackRoute: 'on_device',
@@ -423,7 +436,7 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
     }
 
     // Unanimous non-fallen (sat_down_on_purpose or lying_in_bed_or_sofa).
-    if (strongPose) {
+    if (poseScore > 0) {
       return escalateToCloud('disagrees_with_pose');
     }
 
@@ -439,7 +452,8 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
   async function checkVisualRule(
     input: CheckVisualRuleInput,
   ): Promise<VisualRuleResult> {
-    const { frame, question, poseContext, policy } = input;
+    const { frame, question, poseContext } = input;
+    const policy = {...input.policy, ...deps.getPolicy?.()};
     const steps: RouteStep[] = [];
 
     if (policy.privacy) {
@@ -463,7 +477,7 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
     const escalateToCloud = async (
       reason: EscalationReason,
     ): Promise<VisualRuleResult> => {
-      if (!canEscalateCloudFrame(policy)) {
+      if (!canEscalateCloudFrame({...policy,...deps.getPolicy?.()})) {
         recordStep(
           steps,
           {
@@ -483,13 +497,18 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
         return { answer: 'unclear', steps };
       }
       const cloudRes = await cloudLimiter.run(() =>
-        runTask(ports.cloud, 'visualRule', parts, {
+        canEscalateCloudFrame({...policy,...deps.getPolicy?.()}) ? runTask(ports.cloud, 'visualRule', parts, {
           timeoutMs: CLOUD_TIMEOUT_MS,
           clock,
           fallbackRoute: 'in_cloud',
           includeImage: true,
-        }),
+        }) : Promise.resolve(null),
       );
+
+      if (!cloudRes) {
+        recordStep(steps, {task: 'visual_rule', route:'blocked', reason:'policy_blocked', result:'settings_changed', at:clock.epochMs()});
+        return { answer: 'unclear', steps };
+      }
 
       recordStep(
         steps,
@@ -522,17 +541,13 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
       return { answer: 'unclear', steps };
     };
 
-    const avail = await safeAvailability();
-    if (avail.image !== 'ready') {
-      return escalateToCloud('no_on_device');
-    }
 
     let res;
     try {
       res = await queue.run(
         PRIORITY_VISUAL_RULE,
         () =>
-          runTask(ports.onDevice, 'visualRule', parts, {
+          runTask(localPort(policy), 'visualRule', parts, {
             timeoutMs: ON_DEVICE_TIMEOUT_MS,
             clock,
             fallbackRoute: 'on_device',
@@ -576,6 +591,7 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
       res.value &&
       (res.value.answer === 'yes' || res.value.answer === 'no')
     ) {
+      if(input.expectedAnswer && res.value.answer!==input.expectedAnswer) return escalateToCloud('disagrees_with_pose');
       return {
         answer: res.value.answer,
         reason: res.value.reason,
@@ -596,18 +612,19 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
     task: T,
     input: AskTextInput,
   ): Promise<AskTextResult<T>> {
+    input = {...input,policy:{...input.policy,...deps.getPolicy?.()}};
     const start = clock.now();
     const steps: RouteStep[] = [];
     const routeTask = TASK_TO_ROUTE_TASK[task];
     const parts: Part[] = [textPart(input.prompt)];
-    const estimatedTokens = Math.ceil(input.prompt.length / 4);
 
     const elapsed = () => Math.max(0, Math.round(clock.now() - start));
 
     const runCloud = async (
       reason: EscalationReason,
     ): Promise<AskTextResult<T>> => {
-      if (input.policy?.cloudCapReached || !(await reserveCloud(0))) {
+      const policy = {...input.policy, ...deps.getPolicy?.()};
+      if (policy.strictLocal || policy.privacy || policy.cloudCapReached || !(await reserveCloud(0))) {
         recordStep(
           steps,
           {
@@ -623,13 +640,18 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
       }
 
       const cloudRes = await cloudLimiter.run(() =>
-        runTask(ports.cloud, task, parts, {
+        !({...policy,...deps.getPolicy?.()}.strictLocal || {...policy,...deps.getPolicy?.()}.privacy || {...policy,...deps.getPolicy?.()}.cloudCapReached) ? runTask(ports.cloud, task, parts, {
           timeoutMs: CLOUD_TIMEOUT_MS,
           clock,
           fallbackRoute: 'in_cloud',
           includeImage: false,
-        }),
+        }) : Promise.resolve(null),
       );
+
+      if (!cloudRes) {
+        recordStep(steps, {task: routeTask, route:'blocked', reason:'policy_blocked', result:'settings_changed', at:clock.epochMs()});
+        return {route: 'blocked', steps, latencyMs: elapsed()};
+      }
 
       recordStep(
         steps,
@@ -657,26 +679,20 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
       };
     };
 
-    if (input.origin === 'caregiver_device') {
-      return runCloud('caregiver_device');
-    }
 
-    if (estimatedTokens > config.ai.onDeviceMaxTokens) {
-      return runCloud('too_long');
-    }
 
-    const avail = await safeAvailability();
-    if (avail.text !== 'ready') {
-      return runCloud('no_on_device');
-    }
 
+    if (input.policy?.privacy) {
+      recordStep(steps,{task:routeTask,route:'blocked',reason:'policy_blocked',result:'privacy',at:clock.epochMs()});
+      return {route:'blocked',steps,latencyMs:elapsed()};
+    }
     const { priority, maxWaitMs } = TEXT_TASK_QUEUE_CONFIG[task];
     let res;
     try {
       res = await queue.run(
         priority,
         () =>
-          runTask(ports.onDevice, task, parts, {
+          runTask(localPort(input.policy ?? {}), task, parts, {
             timeoutMs: ON_DEVICE_TIMEOUT_MS,
             clock,
             fallbackRoute: 'on_device',
@@ -773,7 +789,7 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
       res = await queue.run(
         PRIORITY_NOTE,
         () =>
-          runTask(ports.onDevice, 'note', parts, {
+          runTask(localPort(input.policy), 'note', parts, {
             timeoutMs: ON_DEVICE_TIMEOUT_MS,
             clock,
             fallbackRoute: 'on_device',

@@ -169,6 +169,26 @@ describe('runTask (hybridClient)', () => {
     expect(res.ok).toBe(true);
     expect(res.imageBytes).toBe(3000);
   });
+
+  it('cancels immediately even when the port ignores abort, without retrying', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const generate = vi.fn<ModelPort['generate']>(() => new Promise(() => {}));
+    const result = runTask({ generate }, 'fallCheck', [], { signal: controller.signal });
+    controller.abort();
+    expect((await result).error).toBe('cancelled');
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][2].signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not start an already cancelled request', async () => {
+    const generate = vi.fn<ModelPort['generate']>();
+    const controller = new AbortController();
+    controller.abort();
+    expect((await runTask({ generate }, 'ask', [], { signal: controller.signal })).error).toBe('cancelled');
+    expect(generate).not.toHaveBeenCalled();
+  });
 });
 
 describe('createModelPorts (Firebase AI Logic integration)', () => {
@@ -270,6 +290,23 @@ describe('createModelPorts (Firebase AI Logic integration)', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toBe('unavailable');
     expect(res.route).toBe('in_cloud');
+  });
+
+  it('scopes native local sessions to each request and releases them after success', async () => {
+    getGenerativeModelMock.mockReturnValue({
+      generateContent: vi.fn(async () => ({ response: {
+        text: () => '{"scene":"fallen","reason":"On floor"}',
+        inferenceSource: InferenceSource.ON_DEVICE,
+      } })),
+    });
+    const ports = createModelPorts({} as AI, CONFIG_DEFAULTS);
+    for (let i = 0; i < 2; i++) {
+      expect((await runTask(ports.onDevice, 'fallCheck', [])).ok).toBe(true);
+    }
+    expect(getGenerativeModelMock).toHaveBeenCalledTimes(2);
+    const signals = getGenerativeModelMock.mock.calls.map(call => call[1].onDeviceParams.createOptions.signal);
+    expect(signals[0]).not.toBe(signals[1]);
+    expect(signals.every(signal => signal.aborted)).toBe(true);
   });
 });
 

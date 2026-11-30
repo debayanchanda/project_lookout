@@ -1,3 +1,6 @@
+import { createPeopleStore } from '@/people/store';
+import { useFaceRecognition } from '@/people/usePeople';
+import { PeoplePanel, FaceOverlay } from '@/people/PeoplePanel';
 import { IncidentNotice } from '@/ui/IncidentNotice';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -47,7 +50,7 @@ import {
 } from '@/ai/availability';
 import { createModelPorts } from '@/ai/hybridClient';
 import { createHybridRouter, type HybridRouter } from '@/ai/router';
-import { telemetry as defaultTelemetry } from '@/ai/telemetry';
+import { TelemetryStore } from '@/ai/telemetry';
 import { createAlertService } from '@/alerts/alertService';
 import { COPY } from '@/alerts/copy';
 import { LOCAL_DEMO_UID } from '@/data/auth';
@@ -61,7 +64,7 @@ import {
   type LookoutRepos,
   type WithId,
 } from '@/data/repos';
-import { createDemoSeedData, ensureDemoHome } from '@/demo/seed';
+import { createEmptySessionData, ensureDemoHome } from '@/demo/seed';
 import {
   createPrivacyController,
   startCommandHandler,
@@ -246,6 +249,7 @@ function readLocalZones(homeId: string): Zone[] | null {
 }
 
 export function HubPage() {
+  const defaultTelemetry = useMemo(()=>new TelemetryStore(),[]);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const myHubId = useMemo(() => getOrCreateHubId(), []);
@@ -265,7 +269,7 @@ export function HubPage() {
 
   // Home data (zones, rules, settings, privacy)
   const defaultSeed = useMemo(
-    () => createDemoSeedData({ ownerUid: LOCAL_DEMO_UID, tz: 'Asia/Kolkata' }),
+    () => createEmptySessionData({ ownerUid: LOCAL_DEMO_UID, tz: 'Asia/Kolkata' }),
     [],
   );
   const [homeDoc, setHomeDoc] = useState<HomeDoc>(defaultSeed.home);
@@ -273,7 +277,7 @@ export function HubPage() {
   const [rules, setRules] = useState<RuleDoc[]>(defaultSeed.rules);
   const [alerts, setAlerts] = useState<WithId<AlertDoc>[]>([]);
   const [notes, setNotes] = useState<WithId<NoteDoc>[]>([]);
-  const [strictLocal, setStrictLocal] = useState(false);
+  const [strictLocal, setStrictLocal] = useState(true);
 
   // Setup checklist state
   const initialPrefs = useMemo(() => loadSourcePrefs(), []);
@@ -370,6 +374,9 @@ export function HubPage() {
   const snapshotRef = useRef(snapshot);
   const notesRef = useRef(notes);
 
+  const peopleStore=useMemo(()=>createPeopleStore(pairedHome?.homeId??'unpaired',!!pairedHome?.demo),[pairedHome?.homeId,pairedHome?.demo]);
+  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshotRef.current?.tracks??[],mode==='running'&&!paused&&!privacyCtrlRef.current.active());
+
   zonesRef.current = zones;
   rulesRef.current = rules;
   homeDocRef.current = homeDoc;
@@ -444,11 +451,16 @@ export function HubPage() {
 
     let active = true;
     const initHomeRepo = async () => {
-      if (pairedHome.demo || !firebaseConfigured) {
+      if (!pairedHome.demo && !firebaseConfigured) {setToast({message:"Firebase is not configured. Connect this home to load real data.",variant:"error"}); return;}
+      if (pairedHome.demo) {
         const res = await ensureDemoHome(firestoreRepos, { tz: 'Asia/Kolkata' });
         if (!active) return;
         reposRef.current = res.repos;
         uidRef.current = res.uid;
+        if (res.homeId !== pairedHome.homeId) {
+          const updated = {...pairedHome,homeId:res.homeId};
+          setPairedHome(updated);saveActiveHubHome(updated);return;
+        }
         if (res.seedData) {
           setHomeDoc(res.seedData.home);
           const localZones = readLocalZones(pairedHome.homeId);
@@ -469,8 +481,8 @@ export function HubPage() {
         const localZones = readLocalZones(homeId);
         if (doc.zones && doc.zones.length > 0) {
           setZones(doc.zones);
-        } else if (localZones) {
-          setZones(localZones);
+        } else {
+          setZones(pairedHome.demo ? localZones ?? [] : []);
         }
         const privMs = timestampToMs(doc.privacyUntil) ?? null;
         privacyCtrlRef.current.setUntil(privMs);
@@ -541,6 +553,7 @@ export function HubPage() {
       getAvailability,
       config,
       telemetry: defaultTelemetry,
+      getPolicy:()=>({strictLocal:strictLocalRef.current,privacy:privacyCtrlRef.current.active(),cloudFramesAllowed:homeDocRef.current.settings.cloudFramesAllowed}),
       reserveCloudUsage: (frames) => pairedHome?.demo
         ? Promise.resolve(true)
         : reserveCloudUsage(pairedHome?.homeId ?? '', frames),
@@ -856,6 +869,7 @@ export function HubPage() {
           config,
           homeId,
           hubId: myHubId,
+          onNoteError: error => setToast({message:"Could not save timeline note: " + (error instanceof Error ? error.message : String(error)),variant:"error"}),
           getZones: () => zonesRef.current,
           getRules: () => rulesRef.current,
           getTimezone: () => homeDocRef.current.timezone || 'UTC',
@@ -1118,7 +1132,7 @@ export function HubPage() {
           quality: 0.75,
         });
         sessionStorage.setItem(
-          HUB_SNAPSHOT_SESSION_KEY,
+          `${HUB_SNAPSHOT_SESSION_KEY}_${pairedHome?.homeId}`,
           `data:image/jpeg;base64,${grabbed.base64}`,
         );
       } catch {
@@ -1851,6 +1865,7 @@ export function HubPage() {
               </div>
 
               <ZoneOverlay zones={zones} showLabels />
+              <FaceOverlay faces={people.faces}/>
 
               {paused && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B111B]/85 p-6 text-center">
@@ -1863,6 +1878,7 @@ export function HubPage() {
               )}
             </div>
 
+            <PeoplePanel state={people.state} store={peopleStore} local={pairedHome?.demo} canManage={pairedHome?.role!=="hub"} status={people.status} faces={people.faces}/>
             {/* Bottom Telemetry Bar */}
             <TelemetryBar
               dark
