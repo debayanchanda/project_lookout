@@ -100,3 +100,22 @@ describe('ActivityRecognizer: detections', () => {
     expect(last).toBeNull();
   });
 });
+
+describe('ActivityRecognizer: chest-up webcam (hips out of frame → posture unclear)', () => {
+  const HAND: [number, number] = [0.55, 0.6];
+  const handObj = (label: string) => (_t: number, lm: Landmark[]) => [box(label, lm[16]!.x, lm[16]!.y)];
+
+  it.each([
+    ['cell phone', 'using_phone'],
+    ['book', 'reading'],
+    ['bowl', 'eating_or_drinking'],
+  ])('reports %s in hand as %s', (label, kind) => {
+    const { seen } = run(() => withRightHandAt(seatedFront(), HAND), 15_000, { posture: 'unclear', objects: handObj(label) });
+    expect(seen.has(kind as never)).toBe(true);
+  });
+
+  it('still reports nothing for a person lying on the floor', () => {
+    const { seen } = run(() => withRightHandAt(seatedFront(), HAND), 15_000, { posture: 'lying', objects: handObj('cell phone') });
+    expect(seen.size).toBe(0);
+  });
+});

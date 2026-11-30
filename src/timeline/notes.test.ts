@@ -200,3 +200,49 @@ it('writes observed events immediately and keeps two people separate through dep
 
     expect(poseOnlyNoteDraft('sitting', 'sofa', undefined, { stance: 'reclining' }).summary).toBe('Reclining on the sofa.');
   });
+
+describe('AI notes (Nano first, cloud fallback) run in the background', () => {
+  it('describes the person on a change, writes it on the next tick, and refreshes periodically', async () => {
+    const repos = createMemoryRepos();
+    const generate = vi.fn(async () => ({
+      note: { activity: 'eating from a bowl', posture: 'sitting' as const, concern: 'none' as const, summary: 'Eating from a bowl at the desk.' },
+      route: 'in_cloud' as const, latencyMs: 900,
+    }));
+    const writer = new NoteWriter({ repos, homeId: 'h', generateAiNote: generate, aiNoteMs: 60_000, aiChangeGapMs: 15_000 });
+    let notes: WithId<NoteDoc>[] = [];
+    const stop = repos.notes.watchRange('h', 0, Number.MAX_SAFE_INTEGER, n => { notes = n; });
+    const eating = { kind: 'eating_or_drinking' as const, confidence: 'possible' as const, since: 0, evidence: ['holding bowl'] };
+    const subj = (activity?: typeof eating) => ({ personVisible: true, subjects: [{ trackId: 'A', posture: 'unclear' as const, ...(activity ? { activity } : {}) }] });
+
+    await writer.tick(0, 1000, subj(eating));
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect((generate.mock.calls[0] as unknown[])[0]).toMatchObject({ reason: 'change', localEvidence: expect.stringContaining('holding bowl') });
+    await new Promise(r => setTimeout(r, 0));
+    await writer.tick(500, 1500, subj(eating));
+    const ai = notes.find(n => n.activity === 'eating from a bowl');
+    expect(ai?.source).toBe('in_cloud');
+    expect(ai?.trackId).toBe('A');
+
+    // No new request until the change gap passes, then again on the periodic refresh.
+    await writer.tick(5_000, 6_000, subj());
+    expect(generate).toHaveBeenCalledTimes(1);
+    await writer.tick(16_000, 17_000, subj());
+    expect(generate).toHaveBeenCalledTimes(2);
+    await new Promise(r => setTimeout(r, 0));
+    await writer.tick(40_000, 41_000, subj());
+    expect(generate).toHaveBeenCalledTimes(2);
+    await writer.tick(80_000, 81_000, subj());
+    expect(generate).toHaveBeenCalledTimes(3);
+    stop();
+  });
+
+  it('never waits on a slow model and keeps one request in flight', async () => {
+    const repos = createMemoryRepos();
+    const generate = vi.fn(() => new Promise<never>(() => {}));
+    const writer = new NoteWriter({ repos, homeId: 'h', generateAiNote: generate, aiNoteMs: 1000, aiChangeGapMs: 100 });
+    for (let t = 0; t < 10_000; t += 500) {
+      await writer.tick(t, 1000 + t, { personVisible: true, subjects: [{ trackId: 'A', posture: t % 1000 ? 'sitting' : 'standing' }] });
+    }
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+});

@@ -501,7 +501,7 @@ describe('createHybridRouter - askText', () => {
   });
 });
 
-describe('createHybridRouter - writeNote (§29.3 never sends routine frames to cloud)', () => {
+describe('createHybridRouter - writeNote (Nano first, cloud fallback only when allowed)', () => {
   it('writes note on-device when image model is ready and wording is kind', async () => {
     const onDevice = makeFakePort('on_device', [
       JSON.stringify({
@@ -534,27 +534,63 @@ describe('createHybridRouter - writeNote (§29.3 never sends routine frames to c
     expect(telemetryStore.counters().videoBytes).toBe(0);
   });
 
-  it('NEVER calls cloud even when cloudFramesAllowed is true and on-device is unavailable', async () => {
+  const CLOUD_NOTE = JSON.stringify({ activity: 'eating from a bowl', posture: 'sitting', concern: 'none', summary: 'Sitting and eating from a bowl.' });
+
+  it('falls back to cloud when Gemini Nano is unavailable and cloud frames are allowed', async () => {
     const onDevice = makeFakePort('on_device', []);
-    const cloud = makeFakePort('in_cloud', []);
+    const cloud = makeFakePort('in_cloud', [CLOUD_NOTE]);
+    const reserveCloudUsage = vi.fn(async () => true);
     const router = createHybridRouter({
       ports: { onDevice, cloud, preferOnDevice: onDevice },
       getAvailability: async () => UNAVAIL,
       config: CONFIG_DEFAULTS,
       telemetry: new TelemetryStore(),
+      reserveCloudUsage,
     });
-
-    const res = await router.writeNote({
-      frame: 'A'.repeat(400),
-      poseContext: 'sitting 10s',
-      zone: 'sofa',
-      policy: { ...DEFAULT_POLICY, cloudFramesAllowed: true },
-    });
-
-    expect(res.route).toBe('pose_only');
-    expect(res.value).toBeUndefined();
-    expect(cloud.calls).toHaveLength(0);
+    const res = await router.writeNote({ frame: 'A'.repeat(400), poseContext: 'unclear', policy: DEFAULT_POLICY });
+    expect(res.route).toBe('in_cloud');
+    expect(res.value?.activity).toBe('eating from a bowl');
     expect(onDevice.calls).toHaveLength(0);
+    expect(cloud.calls).toHaveLength(1);
+    expect(reserveCloudUsage).toHaveBeenCalledWith(1);
+  });
+
+  it('falls back to cloud when Gemini Nano errors', async () => {
+    const onDevice = makeFakePort('on_device', [new Error('The service is unable to create new session')]);
+    const cloud = makeFakePort('in_cloud', [CLOUD_NOTE]);
+    const router = createHybridRouter({
+      ports: { onDevice, cloud, preferOnDevice: onDevice },
+      getAvailability: async () => READY_AVAIL,
+      config: CONFIG_DEFAULTS,
+      telemetry: new TelemetryStore(),
+    });
+    const res = await router.writeNote({ frame: 'A'.repeat(400), poseContext: 'sitting', policy: DEFAULT_POLICY });
+    expect(res.route).toBe('in_cloud');
+    expect(onDevice.calls.length).toBeGreaterThan(0);
+    expect(cloud.calls).toHaveLength(1);
+  });
+
+  it('never uses cloud when cloud frames are off, strict local is on, the caller opts out, or the budget is spent', async () => {
+    const cases: Array<{ policy: Policy; allowCloud?: boolean; budget?: boolean }> = [
+      { policy: { ...DEFAULT_POLICY, cloudFramesAllowed: false } },
+      { policy: { ...DEFAULT_POLICY, strictLocal: true } },
+      { policy: DEFAULT_POLICY, allowCloud: false },
+      { policy: DEFAULT_POLICY, budget: false },
+    ];
+    for (const c of cases) {
+      const onDevice = makeFakePort('on_device', []);
+      const cloud = makeFakePort('in_cloud', [CLOUD_NOTE]);
+      const router = createHybridRouter({
+        ports: { onDevice, cloud, preferOnDevice: onDevice },
+        getAvailability: async () => UNAVAIL,
+        config: CONFIG_DEFAULTS,
+        telemetry: new TelemetryStore(),
+        reserveCloudUsage: async () => c.budget ?? true,
+      });
+      const res = await router.writeNote({ frame: 'A'.repeat(400), poseContext: 'sitting', policy: c.policy, allowCloud: c.allowCloud });
+      expect(res.route).toBe('pose_only');
+      expect(cloud.calls).toHaveLength(0);
+    }
   });
 
   it('drops to pose_only with zero cloud calls if on-device produces judgemental wording (§14.3 / I11)', async () => {

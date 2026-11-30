@@ -312,6 +312,10 @@ export interface NoteWriterOptions {
   homeId: string;
   heartbeatMs?: number;
   emptyThresholdMs?: number;
+  /** AI description refresh while someone is visible (default 60 s). */
+  aiNoteMs?: number;
+  /** Earliest AI refresh after a posture/activity/area change (default 15 s). */
+  aiChangeGapMs?: number;
   clock?: Clock;
   simulated?: boolean;
   generateAiNote?: (ctx: {
@@ -323,6 +327,8 @@ export interface NoteWriterOptions {
     localEvidence?: string;
     /** Crop region around the person this note describes, when known. */
     focus?: FrameFocus;
+    /** 'change' = posture/activity/area just changed; 'periodic' = routine refresh. */
+    reason?: 'change' | 'periodic';
   }) => Promise<{
     note: NoteOutput;
     route: InferenceRoute;
@@ -351,6 +357,13 @@ export class NoteWriter {
   private readonly clock: Clock;
   private readonly simulated?: boolean;
   private readonly generateAiNote?: NoteWriterOptions['generateAiNote'];
+  private readonly aiNoteMs: number;
+  private readonly aiChangeGapMs: number;
+  /** AI descriptions run in the background; a finished one is written on the next tick. */
+  private aiInFlight = false;
+  private aiLastStart: number | null = null;
+  private aiLastSig: string | null = null;
+  private aiReady: { trackId: string; zone?: string; draft: NoteOutput & { source: InferenceRoute; latencyMs?: number } } | null = null;
 
   private personVisible = false;
   private currentTrackId: string | undefined;
@@ -374,6 +387,46 @@ export class NoteWriter {
     this.clock = opts.clock ?? systemClock;
     this.simulated = opts.simulated;
     this.generateAiNote = opts.generateAiNote;
+    this.aiNoteMs = opts.aiNoteMs ?? 60_000;
+    this.aiChangeGapMs = opts.aiChangeGapMs ?? 15_000;
+  }
+
+  /**
+   * Starts (without waiting) an AI description of one visible person when their
+   * posture/activity/area changed or the refresh interval passed. The router tries
+   * Gemini Nano first and the cloud only when allowed; nothing here blocks notes.
+   */
+  private maybeStartAiNote(monotonicNow: number, subjects: NonNullable<NoteTickOptions['subjects']>): void {
+    if (!this.generateAiNote || this.aiInFlight || subjects.length === 0) return;
+    // Several people: only describe someone we can crop to, so the text is about them.
+    const pool = subjects.length > 1 ? subjects.filter(s => s.focus) : subjects;
+    const subject = pool.find(s => s.activity) ?? pool[0];
+    if (!subject) return;
+    const sig = `${subject.trackId}|${subject.stance ?? subject.posture}|${subject.activity?.kind ?? ''}|${subject.zone ?? ''}`;
+    const since = this.aiLastStart === null ? Infinity : monotonicNow - this.aiLastStart;
+    const changed = sig !== this.aiLastSig;
+    if (!(since >= this.aiNoteMs || (changed && since >= this.aiChangeGapMs))) return;
+    this.aiInFlight = true;
+    this.aiLastStart = monotonicNow;
+    this.aiLastSig = sig;
+    const local = subject.activity
+      ? `${activityLabel(subject.activity)} (${subject.activity.evidence.join('; ')})`
+      : subject.stance && subject.stance !== subject.posture ? subject.stance : undefined;
+    const posture = subject.posture;
+    void Promise.resolve()
+      .then(() => this.generateAiNote!({
+        posture, zone: subject.zone, trackId: subject.trackId, reason: changed ? 'change' : 'periodic',
+        ...(local ? { localEvidence: local } : {}),
+        ...(subject.focus ? { focus: subject.focus } : {}),
+      }))
+      .then((ai) => {
+        if (!ai) return;
+        const checked = crossCheckNoteWithPose(ai.note, posture);
+        this.aiReady = { trackId: subject.trackId, zone: subject.zone,
+          draft: { ...checked, source: ai.route, ...(ai.latencyMs !== undefined ? { latencyMs: ai.latencyMs } : {}) } };
+      })
+      .catch(() => { /* pose-only notes already cover this person */ })
+      .finally(() => { this.aiInFlight = false; });
   }
 
   private async buildDraft(
@@ -381,6 +434,7 @@ export class NoteWriter {
     zone: string | undefined,
     event?: DetectorEvent,
     subject?: { trackId?: string; focus?: FrameFocus; stance?: Stance; activity?: ActivityState },
+    useAi = true,
   ): Promise<{
     activity: string;
     posture: Posture;
@@ -405,7 +459,7 @@ export class NoteWriter {
     const local = subject?.activity
       ? `${activityLabel(subject.activity)} (${subject.activity.evidence.join('; ')})`
       : subject?.stance && subject.stance !== posture ? subject.stance : undefined;
-    if (!event && this.generateAiNote) {
+    if (!event && useAi && this.generateAiNote) {
       try {
         const ai = await this.generateAiNote({
           posture, zone, event,
@@ -766,6 +820,19 @@ export class NoteWriter {
       // People out of view are not accumulating time in their last posture.
       for (const [key, st] of this.stats) if (!this.visibleTrackIds.has(key)) st.lastT = null;
     }
+
+    let aiNoteId: string | null = null;
+    if (this.aiReady) {
+      const ready = this.aiReady;
+      this.aiReady = null;
+      // Only if that person is still here; the description is of a moment ago.
+      if (this.visibleTrackIds.has(ready.trackId)) {
+        aiNoteId = await this.writeOrMerge(epochMs, { ...ready.draft, trackId: ready.trackId, zone: ready.zone }, 'activity');
+        this.lastHeartbeatMonotonic = monotonicNow;
+      }
+    }
+    if (opts.subjects && opts.personVisible !== false) this.maybeStartAiNote(monotonicNow, opts.subjects);
+    if (aiNoteId) return aiNoteId;
     if (opts.personVisible !== undefined) {
       if (opts.personVisible && !this.personVisible) {
         this.personVisible = true;
@@ -800,7 +867,7 @@ export class NoteWriter {
             // a crop focused on (and outlining) this person can.
             const draft = opts.subjects.length > 1 && !subject.focus
               ? {...poseOnlyNoteDraft(subject.posture, subject.zone, undefined, subject),posture:subject.posture,source:'pose_only' as const}
-              : await this.buildDraft(subject.posture, subject.zone, undefined, subject);
+              : await this.buildDraft(subject.posture, subject.zone, undefined, subject, !opts.subjects);
             lastId = await this.writeOrMerge(epochMs,{...draft,zone:subject.zone,trackId:subject.trackId});
           }
           return lastId;

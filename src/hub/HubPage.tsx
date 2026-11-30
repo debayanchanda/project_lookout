@@ -261,6 +261,11 @@ function readLocalZones(homeId: string): Zone[] | null {
   }
 }
 
+/** Cloud AI notes (only when Gemini Nano is unavailable): at most one per 30 s after a
+ *  change, otherwise one per 5 min while someone is in view. */
+const CLOUD_NOTE_CHANGE_GAP_MS = 30_000;
+const CLOUD_NOTE_PERIODIC_MS = 5 * 60_000;
+
 export function HubPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -871,6 +876,7 @@ export function HubPage() {
             let runner: PoseRunnerHandle | undefined;
             let pipeline: ReturnType<typeof createPipeline> | undefined;
             let objects: ObjectRunnerHandle | null = null;
+            let lastCloudNoteAt = -Infinity;
             const stream = createFrameStream();
             const dispose = () => {
               signal.removeEventListener('abort', dispose);
@@ -904,20 +910,27 @@ export function HubPage() {
                 homeId,
                 heartbeatMs: config.notes.heartbeatMin * 60_000,
                 simulated: pairedHome.demo,
-                generateAiNote: async ({ posture, zone, focus, localEvidence }) => {
-                  if (aiAvailRef.current.image !== 'ready') return null;
+                // Gemini Nano describes what the person is doing; when Nano is missing or
+                // fails, the router falls back to cloud Gemini (if the home allows cloud
+                // frames). Cloud notes are rate-limited to save cost.
+                generateAiNote: async ({ posture, zone, focus, localEvidence, reason }) => {
+                  if (privacyCtrlRef.current.active()) return null;
                   const frame = await readFrame({ focus });
                   if (!frame || signal.aborted) return null;
                   const room = zone ?? camera?.name;
+                  const sinceCloud = Date.now() - lastCloudNoteAt;
                   const result = await router.writeNote({
                     frame: frame.base64,
-                    poseContext: `posture: ${posture}${room ? `, zone: ${room}` : ''}${localEvidence ? `, on-device detectors: ${localEvidence}` : ''}${frame.focus ? `. ${FOCUS_PROMPT_NOTE}` : ''}`,
+                    poseContext: `posture: ${posture}${posture === 'unclear' ? ' (only the upper body is in view)' : ''}${room ? `, zone: ${room}` : ''}${localEvidence ? `, on-device detectors: ${localEvidence}` : ''}${frame.focus ? `. ${FOCUS_PROMPT_NOTE}` : ''}`,
                     zone: room,
+                    allowCloud: sinceCloud >= (reason === 'change' ? CLOUD_NOTE_CHANGE_GAP_MS : CLOUD_NOTE_PERIODIC_MS),
                     policy: {
                       privacy: privacyCtrlRef.current.active(), strictLocal: strictLocalRef.current,
-                      cloudFramesAllowed: false, cloudCapReached: false, frameCapReached: false,
+                      cloudFramesAllowed: homeDocRef.current.settings.cloudFramesAllowed && !strictLocalRef.current,
+                      cloudCapReached: false, frameCapReached: false,
                     },
                   });
+                  if (result.route === 'in_cloud') lastCloudNoteAt = Date.now();
                   return result.value
                     ? { note: result.value, route: result.route, latencyMs: result.latencyMs }
                     : null;

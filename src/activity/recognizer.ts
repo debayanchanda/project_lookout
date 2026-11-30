@@ -179,10 +179,11 @@ export class ActivityRecognizer {
     };
     const found: Array<Omit<ActivityState, 'since'>> = [];
     // Hand cues mean nothing for someone on the floor (e.g. after a fall, hands near the
-    // face): only describe activities when upright, reclined, or lying on a bed/sofa.
+    // face): describe activities unless the person is lying outside a bed/sofa. An
+    // 'unclear' posture (e.g. a desk webcam that sees only head, shoulders and hands)
+    // still counts: hands and objects are what these activities are judged by.
     const onBedOrSofa = input.zoneTypes.some(z => z === 'bed' || z === 'sofa');
-    const describable = input.posture === 'sitting' || input.posture === 'standing' ||
-      input.posture === 'walking' || input.stance === 'reclining' || (input.posture === 'lying' && onBedOrSofa);
+    const describable = !(input.posture === 'lying' && !onBedOrSofa && input.stance !== 'reclining');
 
     // Phone call: a hand held at the ear for most of the last 4 s.
     const earShare = share(c => c.handAtEar, 4000);
@@ -202,6 +203,10 @@ export class ActivityRecognizer {
     } else if (describable && raises >= 3) {
       found.push({ kind: 'eating_or_drinking', confidence: 'possible',
         evidence: [`hand to mouth ${raises} times in 90 s`] });
+    } else if (describable && heldShare(l => FOOD_DRINK.has(l)) >= 0.5) {
+      // Holding a bowl/cup/food without (yet) raising it: probably about to eat or drink.
+      const items = [...new Set(objectFrames(5000).flatMap(s => s.cues.held.filter(l => FOOD_DRINK.has(l))))];
+      found.push({ kind: 'eating_or_drinking', confidence: 'possible', evidence: [`holding ${items.join(', ')}`] });
     }
 
     if (describable && heldShare(l => l === PHONE) >= 0.5 && earShare < 0.3) {

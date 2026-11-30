@@ -71,6 +71,7 @@ import { compileRule } from '@/rules/compile';
 import { testRuleAgainstEvents } from '@/rules/engine';
 import { askQuestion, summarizeDay } from '@/timeline/ask';
 import { NoteWriter } from '@/timeline/notes';
+import { FOCUS_PROMPT_NOTE } from '@/vision/crop';
 import { formatHomeTime, homeWallClockToEpochMs } from '@/timeline/timeParse';
 import { cropEncodedFrame, grabFrame } from '@/vision/frameGrab';
 import { trackLabel } from '@/activity/types';
@@ -549,11 +550,36 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           },
         });
 
+        // AI notes: Gemini Nano first, cloud Gemini when Nano is missing (unless strict local).
+        let lastCloudNoteAt = -Infinity;
         const noteWriter = new NoteWriter({
           repos,
           homeId: 'sandbox-home',
           clock: simClock,
           simulated: true,
+          generateAiNote: async ({ posture, zone, focus, localEvidence, reason }) => {
+            const video = videoRef.current;
+            if (!video || video.videoWidth === 0 || cancelled) return null;
+            let frame;
+            try { frame = await grabFrame(video, { longSide: 512, quality: 0.7, focus }); } catch { return null; }
+            if (!frame || cancelled) return null;
+            const sinceCloud = Date.now() - lastCloudNoteAt;
+            const result = await router.writeNote({
+              frame: frame.base64,
+              poseContext: `posture: ${posture}${posture === 'unclear' ? ' (only the upper body is in view)' : ''}${zone ? `, zone: ${zone}` : ''}${localEvidence ? `, on-device detectors: ${localEvidence}` : ''}${frame.focus ? `. ${FOCUS_PROMPT_NOTE}` : ''}`,
+              zone,
+              allowCloud: sinceCloud >= (reason === 'change' ? 30_000 : 5 * 60_000),
+              policy: {
+                cloudFramesAllowed: !strictLocalRef.current,
+                strictLocal: strictLocalRef.current,
+                privacy: false,
+                cloudCapReached: telemetryStore.counters().cloud >= config.caps.demoCloudCallsPerSession,
+                frameCapReached: false,
+              },
+            });
+            if (result.route === 'in_cloud') lastCloudNoteAt = Date.now();
+            return result.value ? { note: result.value, route: result.route, latencyMs: result.latencyMs } : null;
+          },
         });
 
         const pipeline = createPipeline({

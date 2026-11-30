@@ -4,7 +4,8 @@
  * Key safety & privacy invariants:
  *  - Rule A: AI can confirm or annotate a fall, never silently block a strong pose alert.
  *  - Privacy mode: zero AI calls, zero frames leave the Hub.
- *  - Routine activity notes (`writeNote`): NEVER send camera frames to the cloud (§29.3).
+ *  - Activity notes (`writeNote`): Gemini Nano first; one frame goes to the cloud only when
+ *    Nano is missing/busy/fails AND the policy allows cloud frames (not strict-local/privacy).
  *  - Fall escalation sends up to six sampled frames, only if policy allows.
  */
 import type { Part } from 'firebase/ai';
@@ -87,6 +88,8 @@ export interface WriteNoteInput {
   poseContext: string;
   zone?: string;
   policy: Policy;
+  /** false = on-device only for this note (callers rate-limit cloud notes). Default true. */
+  allowCloud?: boolean;
 }
 
 export interface WriteNoteResult {
@@ -743,46 +746,52 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
     return runCloud(res.error === 'unavailable' ? 'no_on_device' : 'unclear');
   }
 
-  // ---------- 4. Activity notes (P4, NEVER sends frames to cloud per §29.3) ----------
+  // ---------- 4. Activity notes (P4): Gemini Nano first, cloud only as a fallback ----------
+  // Notes are written on-device whenever Nano works. Only when it is missing, busy or
+  // fails, and the home allows cloud frames (not strict-local, not privacy, within the
+  // daily budget) and the caller allows it for this note (`allowCloud`), does one frame
+  // go to cloud Gemini.
 
   async function writeNote(input: WriteNoteInput): Promise<WriteNoteResult> {
     const start = clock.now();
     const steps: RouteStep[] = [];
     const elapsed = () => Math.max(0, Math.round(clock.now() - start));
-
-    if (!input.frame || input.policy.privacy) {
-      recordStep(
-        steps,
-        {
-          task: 'note',
-          route: 'pose_only',
-          reason: input.policy.privacy ? 'policy_blocked' : undefined,
-          result: input.policy.privacy ? 'privacy' : 'no_frame',
-          at: clock.epochMs(),
-        },
-        { ok: true },
-      );
+    const policyNow = () => ({ ...input.policy, ...deps.getPolicy?.() });
+    const poseOnly = (reason: EscalationReason | undefined, result: string): WriteNoteResult => {
+      recordStep(steps, { task: 'note', route: 'pose_only', ...(reason ? { reason } : {}), result, at: clock.epochMs() }, { ok: true });
       return { route: 'pose_only', steps, latencyMs: elapsed() };
-    }
+    };
 
-    const avail = await safeAvailability();
-    if (avail.image !== 'ready') {
-      recordStep(
-        steps,
-        {
-          task: 'note',
-          route: 'pose_only',
-          reason: 'no_on_device',
-          result: 'pose_only',
-          at: clock.epochMs(),
-        },
-        { ok: true },
-      );
-      return { route: 'pose_only', steps, latencyMs: elapsed() };
+    if (!input.frame || policyNow().privacy) {
+      return poseOnly(policyNow().privacy ? 'policy_blocked' : undefined, policyNow().privacy ? 'privacy' : 'no_frame');
     }
 
     const userText = prompts.user.note(input.poseContext, input.zone);
     const parts: Part[] = [textPart(userText), makeImagePart(input.frame)];
+    const kind = (v: NoteOutput) => !containsJudgementalWording(v.activity) && !containsJudgementalWording(v.summary);
+
+    const viaCloud = async (reason: EscalationReason): Promise<WriteNoteResult> => {
+      if (input.allowCloud === false || !canEscalateCloudFrame(policyNow())) {
+        return poseOnly(reason, input.allowCloud === false ? 'cloud_not_requested' : 'fallback_pose_only');
+      }
+      if (!(await reserveCloud(1))) return poseOnly('policy_blocked', 'daily_budget_unavailable');
+      const cloudRes = await cloudLimiter.run(() =>
+        canEscalateCloudFrame(policyNow()) && !policyNow().privacy
+          ? runTask(ports.cloud, 'note', parts, { timeoutMs: CLOUD_TIMEOUT_MS, clock, fallbackRoute: 'in_cloud', includeImage: true })
+          : Promise.resolve(null));
+      if (!cloudRes) return poseOnly('policy_blocked', 'settings_changed');
+      const good = cloudRes.ok && cloudRes.value && kind(cloudRes.value);
+      recordStep(steps, {
+        task: 'note', route: 'in_cloud', reason,
+        result: good ? cloudRes.value!.posture : cloudRes.ok ? 'filtered_wording' : cloudRes.error ?? 'error',
+        latencyMs: cloudRes.latencyMs, imageBytes: cloudRes.imageBytes, at: clock.epochMs(),
+      }, { inputChars: userText.length, ok: Boolean(good), rawJson: cloudRes.rawText });
+      if (!good) return poseOnly(reason, 'fallback_pose_only');
+      return { value: cloudRes.value!, route: 'in_cloud', steps, latencyMs: elapsed() };
+    };
+
+    const avail = await safeAvailability();
+    if (avail.image !== 'ready') return viaCloud('no_on_device');
 
     let res;
     try {
@@ -798,98 +807,34 @@ export function createHybridRouter(deps: HybridRouterDeps): HybridRouter {
         WAIT_NOTE_MS,
       );
     } catch (err) {
-      const reason: EscalationReason =
-        err instanceof OnDeviceBusyError ? 'on_device_busy' : 'no_on_device';
-      recordStep(
-        steps,
-        {
-          task: 'note',
-          route: 'pose_only',
-          reason,
-          result: 'dropped_stale',
-          at: clock.epochMs(),
-        },
-        { inputChars: userText.length, ok: false },
-      );
-      return { route: 'pose_only', steps, latencyMs: elapsed() };
+      return viaCloud(err instanceof OnDeviceBusyError ? 'on_device_busy' : 'no_on_device');
     }
 
     if (!res.ok || !res.value) {
       recordStep(
         steps,
-        {
-          task: 'note',
-          route: 'on_device',
-          result: res.error ?? 'error',
-          latencyMs: res.latencyMs,
-          imageBytes: res.imageBytes,
-          at: clock.epochMs(),
-        },
+        { task: 'note', route: 'on_device', result: res.error ?? 'error', latencyMs: res.latencyMs, imageBytes: res.imageBytes, at: clock.epochMs() },
         { inputChars: userText.length, ok: false, rawJson: res.rawText },
       );
-      recordStep(
-        steps,
-        {
-          task: 'note',
-          route: 'pose_only',
-          reason: res.error === 'unavailable' ? 'no_on_device' : 'unclear',
-          result: 'fallback_pose_only',
-          at: clock.epochMs(),
-        },
-        { ok: true },
-      );
-      return { route: 'pose_only', steps, latencyMs: elapsed() };
+      return viaCloud(res.error === 'unavailable' ? 'no_on_device' : 'unclear');
     }
 
     // §14.3 / I11 dignity post-filter: never emit judgemental wording.
-    if (
-      containsJudgementalWording(res.value.activity) ||
-      containsJudgementalWording(res.value.summary)
-    ) {
+    if (!kind(res.value)) {
       recordStep(
         steps,
-        {
-          task: 'note',
-          route: 'on_device',
-          result: 'filtered_wording',
-          latencyMs: res.latencyMs,
-          imageBytes: res.imageBytes,
-          at: clock.epochMs(),
-        },
+        { task: 'note', route: 'on_device', result: 'filtered_wording', latencyMs: res.latencyMs, imageBytes: res.imageBytes, at: clock.epochMs() },
         { inputChars: userText.length, ok: false, rawJson: res.rawText },
       );
-      recordStep(
-        steps,
-        {
-          task: 'note',
-          route: 'pose_only',
-          result: 'fallback_pose_only',
-          at: clock.epochMs(),
-        },
-        { ok: true },
-      );
-      return { route: 'pose_only', steps, latencyMs: elapsed() };
+      return poseOnly(undefined, 'fallback_pose_only');
     }
 
     recordStep(
       steps,
-      {
-        task: 'note',
-        route: 'on_device',
-        result: res.value.posture,
-        latencyMs: res.latencyMs,
-        imageBytes: res.imageBytes,
-        at: clock.epochMs(),
-      },
+      { task: 'note', route: 'on_device', result: res.value.posture, latencyMs: res.latencyMs, imageBytes: res.imageBytes, at: clock.epochMs() },
       { inputChars: userText.length, ok: true, rawJson: res.rawText },
     );
-
-    return {
-      value: res.value,
-      route: 'on_device',
-      steps,
-      latencyMs: elapsed(),
-    };
+    return { value: res.value, route: 'on_device', steps, latencyMs: elapsed() };
   }
 
   return {
