@@ -301,6 +301,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
     setSnapshot(null); setRecentEvents([]); setRules([]); setAskTurns([]); setTraceEntries([]);
     sceneStartedAtRef.current = Date.now();
     clipOriginEpochMsRef.current = simClockEpochMs(seed.simulatedDay, simTimeRef.current, seed.tz);
+    // Your own webcam or upload starts in Strict local: no frames (incl. AI notes) leave this
+    // device unless you switch to Hybrid AI. Provided demo clips may use the cloud.
+    if (sourceTab !== 'clip') setStrictLocal(true);
   }, [sceneKey, runNonce, seed.simulatedDay, seed.tz]);
   const saveArea = () => {
     if (areaPoints.length < 3 || !areaName.trim()) return;
