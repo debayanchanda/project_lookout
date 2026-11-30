@@ -86,6 +86,9 @@ export interface PipelineDeps {
   onAlertCreated?: (alertId: string, ep?: Episode) => void;
   onVisibilityWarning?: (hidden: boolean) => void;
   hubId?: string;
+  reportVisibilityHeartbeat?: boolean;
+  manageHomeAbsence?: boolean;
+  hasPresenceOnOtherCameras?: () => boolean;
   getAiAvailability?: () => Availability;
 }
 
@@ -101,6 +104,7 @@ const MAX_FEATURE_HISTORY = 150;
 const FPS_WINDOW_SIZE = 20;
 const FRAME_GRAB_INTERVAL_MS = 1800;
 const STRONG_POSE_THRESHOLD = 0.8;
+let nextFeatureCacheNamespace = 0;
 
 function primaryZoneName(hitZones: Zone[]): string | undefined {
   if (hitZones.length === 0) return undefined;
@@ -114,6 +118,8 @@ function primaryZoneName(hitZones: Zone[]): string | undefined {
 export function createPipeline(deps: PipelineDeps): PipelineController {
   const clock = deps.clock ?? systemClock;
   const hubId = deps.hubId ?? 'hub-local';
+  const featureCacheNamespace = nextFeatureCacheNamespace++;
+  const featureCacheId = (id: string) => `${featureCacheNamespace}:${id}`;
 
   let tracker = new Tracker();
   let continuity = new TrackingContinuity();
@@ -650,7 +656,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
 
     for (const tr of visibleTracks) {
       const history = featureHistories.get(tr.id) ?? [];
-      const sample = computeFeatures(tr, history, {
+      const sample = computeFeatures({ ...tr, id: featureCacheId(tr.id) }, history, {
         lowTorsoDeg: deps.config.detect.lowTorsoDeg,
       });
       history.push(sample);
@@ -747,7 +753,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         featureHistories.delete(trackId);
         delete featuresByTrack[trackId];
         lastZoneByTrack.delete(trackId);
-        clearFeatureCache(trackId);
+        clearFeatureCache(featureCacheId(trackId));
         zoneTracker.clearTrack(trackId);
         helpDetector.clearTrack(trackId);
         stillDetector.clearTrack(trackId);
@@ -761,15 +767,16 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       wasInBed = false;
     }
 
-    events.push(
-      ...absenceTimer.onPresence(anyoneVisible, frame.t, epochMs, {
+    if (deps.manageHomeAbsence !== false) {
+      const homePresence = anyoneVisible || Boolean(deps.hasPresenceOnOtherCameras?.());
+      events.push(...absenceTimer.onPresence(homePresence, frame.t, epochMs, {
         lastZone,
         lastExitZone,
-        wentToBed: !anyoneVisible && wasInBed,
+        wentToBed: !homePresence && wasInBed,
         timezone: tz,
         observeDuration: Boolean(deps.getRules),
-      }),
-    );
+      }));
+    }
 
     for (const ev of events) {
       await handleDetectorEvent(ev);
@@ -817,6 +824,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     deps.onSnapshot?.(getSnapshot());
 
     if (hidden) {
+      if (deps.reportVisibilityHeartbeat === false) return;
       // Review Focus #1: immediately report `limited` hubStatus when Hub tab hides.
       const ai = deps.getAiAvailability?.() ?? {
         text: 'unavailable',
@@ -905,6 +913,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         void activeIterator.return().catch(() => {});
       }
       frameRingBuffer.clear();
+      for (const id of featureHistories.keys()) clearFeatureCache(featureCacheId(id));
     },
 
     resetTracking(): void {
@@ -918,7 +927,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       stillDetector = new StillDetector({ stillMin: deps.config.detect.stillMin, timezone: deps.getTimezone?.() ?? 'UTC' });
       ruleEngine = new RuleEngine();
       episodeManager.clear();
-      for (const id of featureHistories.keys()) clearFeatureCache(id);
+      for (const id of featureHistories.keys()) clearFeatureCache(featureCacheId(id));
       featureHistories.clear(); lastZoneByTrack.clear(); presentTrackIds.clear();
       frameRingBuffer.clear(); tracks = []; featuresByTrack = {};
       frameTimestamps = []; lastFrameGrabAt = -Infinity; lastTrackingReviewAt = -Infinity;

@@ -69,17 +69,23 @@ class HomeZone {
     required this.name,
     required this.type,
     this.points = const [],
+    this.cameraId,
+    this.overlapGroup,
   });
 
   final String id;
   final String name;
   final String type;
   final List<List<double>> points;
+  final String? cameraId;
+  final String? overlapGroup;
 
   Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
         'type': type,
+        if (cameraId != null) 'cameraId': cameraId,
+        if (overlapGroup != null) 'overlapGroup': overlapGroup,
         'points': points
             .map((p) => p.length >= 2 ? [p[0], p[1]] : [0.0, 0.0])
             .toList(),
@@ -104,6 +110,8 @@ class HomeZone {
       name: (map['name'] as String?) ?? 'Room',
       type: (map['type'] as String?) ?? 'normal',
       points: parsedPoints,
+      cameraId: map['cameraId'] as String?,
+      overlapGroup: map['overlapGroup'] as String?,
     );
   }
 }

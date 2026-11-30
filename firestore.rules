@@ -112,6 +112,22 @@ service cloud.firestore {
       return member(h) && role(h) in ['owner', 'caregiver'];
     }
 
+    function remoteCameraAccess(h, view) {
+      let home = get(/databases/$(database)/documents/homes/$(h)).data;
+      let settings = get(/databases/$(database)/documents/homes/$(h)/cameraAccess/settings).data;
+      let beat = get(/databases/$(database)/documents/homes/$(h)/hubStatus/current).data;
+      return view.expiresAt > request.time
+        && view.get('closed', false) == false
+        && settings.remoteEnabled == true
+        && home.settings.strictLocal == false
+        && (home.get('privacyUntil', null) == null || home.privacyUntil <= request.time)
+        && beat.hubUid == view.hubUid && beat.hubId == view.hubId
+        && beat.lastBeatAt + duration.value(2, 'm') > request.time
+        && beat.state in ['monitoring', 'limited'] && beat.camera != 'paused'
+        && exists(/databases/$(database)/documents/homes/$(h)/members/$(view.viewerUid))
+        && exists(/databases/$(database)/documents/homes/$(h)/cameras/$(view.cameraId));
+    }
+
     // ===============================================================
     // Primitive & Collection Validation Helpers
     // ===============================================================
@@ -170,9 +186,13 @@ service cloud.firestore {
         && z.points is list && z.points.size() <= 64;
     }
 
+    function validCameraId(id) {
+      return str(id, 64) && id.matches('[A-Za-z0-9_-]{1,64}');
+    }
+
     function validZones(a) {
       let n = a.size();
-      let zk = ['id', 'name', 'type', 'points'];
+      let zk = ['id', 'name', 'type', 'points', 'cameraId', 'overlapGroup'];
       return n <= 16
         && (n <= 0 || validZone(a[0], zk))
         && (n <= 1 || validZone(a[1], zk))
@@ -350,9 +370,10 @@ service cloud.firestore {
     }
 
     function validStatus(d) {
-      return d.keys().hasOnly(['lastBeatAt', 'hubId', 'state', 'camera', 'ai', 'fps', 'version'])
+      return d.keys().hasOnly(['lastBeatAt', 'hubId', 'hubUid', 'state', 'camera', 'ai', 'fps', 'version'])
         && d.keys().hasAll(['lastBeatAt', 'hubId', 'state', 'camera', 'ai', 'fps', 'version'])
         && d.lastBeatAt is timestamp && text(d.hubId, 128) && text(d.version, 40)
+        && (!('hubUid' in d) || d.hubUid == request.auth.uid)
         && d.state in ['monitoring', 'limited', 'offline', 'privacy'] && d.camera in ['ok', 'offline', 'paused']
         && d.ai is map && d.ai.keys().hasOnly(['text', 'image'])
         && d.ai.text in ['ready', 'downloading', 'unavailable']
@@ -387,12 +408,13 @@ service cloud.firestore {
     }
 
     function validAlert(d) {
-      return d.keys().hasOnly(['type', 'severity', 'status', 'title', 'contextLine', 'zone', 'detectedAt', 'serverAt', 'decision', 'matchedRuleIds', 'episodeId', 'route', 'hasImage', 'escalationLevel', 'nextEscalationAt', 'notifiedAt', 'notifyErrors', 'ackBy', 'ackByName', 'ackAt', 'ackOutcome', 'ackNote', 'alsoSeenBy', 'resolvedAt', 'resolvedReason', 'sentLate'])
+      return d.keys().hasOnly(['type', 'severity', 'status', 'title', 'contextLine', 'zone', 'cameraId', 'cameraName', 'detectedAt', 'serverAt', 'decision', 'matchedRuleIds', 'episodeId', 'route', 'hasImage', 'escalationLevel', 'nextEscalationAt', 'notifiedAt', 'notifyErrors', 'ackBy', 'ackByName', 'ackAt', 'ackOutcome', 'ackNote', 'alsoSeenBy', 'resolvedAt', 'resolvedReason', 'sentLate'])
         && d.keys().hasAll(['type', 'severity', 'status', 'title', 'contextLine', 'detectedAt', 'serverAt', 'route', 'hasImage', 'escalationLevel'])
         && d.type in ['fall', 'help', 'absence', 'still', 'rule', 'hub_offline']
         && d.severity in ['urgent', 'check_in', 'info']
         && d.status in ['open', 'acknowledged', 'resolved', 'auto_resolved', 'unanswered']
         && text(d.title, 160) && str(d.contextLine, 500) && opt(d, 'zone', 100) && opt(d, 'episodeId', 128)
+        && (!d.keys().hasAny(['cameraId', 'cameraName']) || (validCameraId(d.cameraId) && text(d.cameraName, 80)))
         && ms(d.detectedAt) && d.serverAt is timestamp && validRoute(d.route)
         && d.hasImage is bool && d.escalationLevel in [0, 1, 2]
         && (!('decision' in d) || d.decision in ['confirmed_on_device', 'confirmed_in_cloud', 'unconfirmed', 'check_in', 'backstop_2min', 'no_movement_60s', 'lost_sight_after_drop', 'pose_only'])
@@ -470,6 +492,59 @@ service cloud.firestore {
         allow read: if member(h);
         allow update: if member(h) && request.auth.uid == uid && validMember(request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fcmTokens']);
+      }
+
+      match /cameras/{id} {
+        allow read: if member(h);
+        allow create, update: if hub(h)
+          && validCameraId(id)
+          && request.resource.data.keys().hasOnly(['name', 'stream', 'hubUrl'])
+          && text(request.resource.data.name, 80)
+          && str(request.resource.data.stream, 64)
+          && request.resource.data.stream.matches('[A-Za-z0-9_-]{1,64}')
+          && str(request.resource.data.hubUrl, 256)
+          && request.resource.data.hubUrl.matches('https?://((10[.][0-9]{1,3}|192[.]168|172[.](1[6-9]|2[0-9]|3[01])|169[.]254)[.][0-9]{1,3}[.][0-9]{1,3}|([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?[.])+local)(:[0-9]{1,5})?');
+        allow delete: if hub(h);
+      }
+
+      match /cameraStatus/{id} {
+        allow read: if member(h);
+        allow create, update: if hub(h)
+          && validCameraId(id)
+          && exists(/databases/$(database)/documents/homes/$(h)/cameras/$(id))
+          && request.resource.data.keys().hasOnly(['state', 'updatedAt'])
+          && request.resource.data.state in ['connecting', 'online', 'offline']
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /cameraAccess/{id} {
+        allow read: if member(h);
+        allow create, update: if owner(h) && id == 'settings'
+          && request.resource.data.keys().hasOnly(['remoteEnabled'])
+          && request.resource.data.remoteEnabled is bool;
+      }
+
+      match /cameraViews/{id} {
+        allow read: if member(h) && (
+          resource.data.viewerUid == request.auth.uid
+          || (hub(h) && resource.data.hubUid == request.auth.uid)
+        );
+        allow update: if member(h)
+          && (resource.data.viewerUid == request.auth.uid
+            || (hub(h) && resource.data.hubUid == request.auth.uid))
+          && (
+            (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closed'])
+              && request.resource.data.closed == true)
+            || (remoteCameraAccess(h, resource.data) && (
+              (resource.data.viewerUid == request.auth.uid && !('offer' in resource.data)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['offer'])
+                && text(request.resource.data.offer, 32000))
+              || (hub(h) && resource.data.hubUid == request.auth.uid
+                && 'offer' in resource.data && !('answer' in resource.data)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer'])
+                && text(request.resource.data.answer, 32000))
+            ))
+          );
       }
 
       match /contacts/{id} {

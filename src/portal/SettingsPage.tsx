@@ -81,6 +81,25 @@ export function SettingsPage() {
   const [tzInput, setTzInput] = useState(home?.timezone ?? 'UTC');
   const [savingHome, setSavingHome] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [remoteCameraEnabled, setRemoteCameraEnabled] = useState(false);
+  const [remoteCameraBusy, setRemoteCameraBusy] = useState(false);
+  useEffect(() => {
+    setRemoteCameraEnabled(false);
+    if (!homeId || isDemo) return;
+    return repos.cameras.watchRemoteAccess(homeId, setRemoteCameraEnabled);
+  }, [homeId, isDemo, repos]);
+
+  async function toggleRemoteCameras() {
+    setRemoteCameraBusy(true);
+    try {
+      await repos.cameras.setRemoteAccess(homeId, !remoteCameraEnabled);
+    } catch {
+      setToast({ open: true, variant: 'error', message: 'Could not update remote camera access.' });
+    } finally {
+      setRemoteCameraBusy(false);
+    }
+  }
+
   const enablePush = async () => {
     setPushBusy(true);
     try {
@@ -385,6 +404,28 @@ export function SettingsPage() {
         </div>
 
         <div className="divide-y divide-[#E5E1D8]">
+          {!isDemo && (
+            <div className="flex items-start justify-between gap-4 py-3.5">
+              <div>
+                <h3 className="text-sm font-semibold text-[#171C26]">Remote live camera access</h3>
+                <p className="mt-1 text-xs text-[#525D70]">
+                  Let paired caregivers view live video off home Wi-Fi. Video can travel through an
+                  encrypted relay. Privacy mode and Strict local pause remote viewing.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Remote live camera access"
+                aria-checked={remoteCameraEnabled}
+                disabled={!isOwner || remoteCameraBusy || (settings.strictLocal && !remoteCameraEnabled)}
+                onClick={() => void toggleRemoteCameras()}
+                className="min-h-[44px] shrink-0 rounded-lg border border-[#E5E1D8] px-3 text-sm font-semibold disabled:opacity-50"
+              >
+                {remoteCameraEnabled ? 'On' : 'Off'}
+              </button>
+            </div>
+          )}
           {/* cloudFramesAllowed */}
           <div className="flex items-start justify-between gap-4 py-3.5 first:pt-0">
             <div>

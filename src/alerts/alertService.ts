@@ -67,12 +67,23 @@ export function sendBrowserNotification(
 export interface AlertServiceDeps {
   repos: LookoutRepos;
   homeId: string;
+  camera?: { id: string; name: string };
   getSettings: () => HomeDoc['settings'];
   privacy: PrivacyController;
   grabFrame?: () => Promise<string | null> | string | null;
   clock?: Clock;
   onAlertCreated?: (alert: WithId<Omit<AlertDoc, 'serverAt'>>) => void;
   onSyncState?: (alertId: string, state: 'pending' | 'saved' | 'failed') => void;
+  claimSharedIncident?: (
+    incident: {
+      cameraId: string;
+      zone: string;
+      type: 'fall' | 'help';
+      detectedAt: number;
+      severity?: Severity;
+    },
+    create: () => Promise<string>,
+  ) => Promise<{ id: string; created: boolean }>;
   notifyBrowser?: boolean;
 }
 
@@ -115,6 +126,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
   const {
     repos,
     homeId,
+    camera,
     getSettings,
     privacy,
     grabFrame,
@@ -123,12 +135,16 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
     notifyBrowser = true,
   } = deps;
 
-  const episodeToAlertId = new Map<string, string>();
-  const inflightEpisodeCreate = new Map<string, Promise<string>>();
+  type EpisodeAlert = { alertId: string; owned: boolean };
+  const episodeAlerts = new Map<string, EpisodeAlert>();
+  const inflightEpisodeCreate = new Map<string, Promise<EpisodeAlert>>();
+  const cameraMetadata = camera ? { cameraId: camera.id, cameraName: camera.name } : undefined;
+  const locationForCopy = (zone?: string) => zone?.trim() ? zone : cameraMetadata?.cameraName ?? zone;
 
   async function createAndNotify(
-    payload: Omit<AlertDoc, 'serverAt'>,
+    alert: Omit<AlertDoc, 'serverAt'>,
   ): Promise<string> {
+    const payload = cameraMetadata ? { ...alert, ...cameraMetadata } : alert;
     // Allocate the durable ID before the network write. Local safety signalling
     // must work even while Firestore is waiting to sync its persistent queue.
     const alertId = crypto.randomUUID();
@@ -147,35 +163,48 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
     }
   }
 
+  async function createCameraIncident(alert: Omit<AlertDoc, 'serverAt'>) {
+    const create = () => createAndNotify(alert);
+    if (deps.claimSharedIncident && cameraMetadata && alert.zone &&
+        (alert.type === 'fall' || alert.type === 'help')) {
+      return deps.claimSharedIncident({
+        cameraId: cameraMetadata.cameraId,
+        zone: alert.zone,
+        type: alert.type,
+        detectedAt: alert.detectedAt,
+        severity: alert.severity,
+      }, create);
+    }
+    return { id: await create(), created: true };
+  }
+
   async function ensureEpisodeAlert(
     episode: Episode,
     builder: () => Omit<AlertDoc, 'serverAt'>,
-  ): Promise<{ alertId: string; created: boolean }> {
-    const existing = episodeToAlertId.get(episode.id);
+  ): Promise<EpisodeAlert & { created: boolean }> {
+    const existing = episodeAlerts.get(episode.id);
     if (existing) {
-      return { alertId: existing, created: false };
+      return { ...existing, created: false };
     }
 
     const inflight = inflightEpisodeCreate.get(episode.id);
     if (inflight) {
-      const alertId = await inflight;
-      return { alertId, created: false };
+      return { ...await inflight, created: false };
     }
 
-    const promise = createAndNotify(builder()).then((id) => {
-      episodeToAlertId.set(episode.id, id);
+    const promise = createCameraIncident(builder()).then(({ id, created }) => {
+      const result = { alertId: id, owned: created };
+      episodeAlerts.set(episode.id, result);
       episode.alertId = id;
-      inflightEpisodeCreate.delete(episode.id);
-      return id;
+      return result;
     });
     inflightEpisodeCreate.set(episode.id, promise);
 
     try {
-      const alertId = await promise;
-      return { alertId, created: true };
-    } catch (err) {
+      const result = await promise;
+      return { ...result, created: result.owned };
+    } finally {
       inflightEpisodeCreate.delete(episode.id);
-      throw err;
     }
   }
 
@@ -208,11 +237,11 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
 
   return {
     getAlertIdForEpisode(episodeId) {
-      return episodeToAlertId.get(episodeId);
+      return episodeAlerts.get(episodeId)?.alertId;
     },
 
     async onFallImmediate(episode, initialDecision: Decision = 'unconfirmed') {
-      const copy = alertCopy('fall', initialDecision, { zone: episode.zone });
+      const copy = alertCopy('fall', initialDecision, { zone: locationForCopy(episode.zone) });
       const { alertId } = await ensureEpisodeAlert(episode, () => ({
         type: 'fall',
         severity: initialDecision === 'check_in' ? 'check_in' : 'urgent',
@@ -231,11 +260,11 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
     },
 
     async onFallEnriched(episode, verdict, frameBase64) {
-      const existingId = episodeToAlertId.get(episode.id);
+      const existing = episodeAlerts.get(episode.id);
 
       // If watching and no alert has been raised yet, stay watching (backstops remain armed).
       // If an immediate alert already exists (Rule A), NEVER suppress/close it — only enrich it.
-      if (verdict.action === 'watch' && !existingId && !inflightEpisodeCreate.has(episode.id)) {
+      if (verdict.action === 'watch' && !existing && !inflightEpisodeCreate.has(episode.id)) {
         return null;
       }
 
@@ -243,11 +272,11 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         verdict.decision ?? (verdict.action === 'watch' ? 'check_in' : 'unconfirmed');
       const severity: Severity = decision === 'check_in' ? 'check_in' : 'urgent';
       const copy = alertCopy('fall', decision, {
-        zone: episode.zone,
+        zone: locationForCopy(episode.zone),
         aiReason: verdict.reasonText,
       });
 
-      const { alertId, created } = await ensureEpisodeAlert(episode, () => ({
+      const { alertId, created, owned } = await ensureEpisodeAlert(episode, () => ({
         type: 'fall',
         severity,
         status: 'open',
@@ -262,6 +291,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         escalationLevel: 0,
       }));
 
+      if (!owned) return alertId;
       if (!created) {
         await repos.alerts.update(homeId, alertId, {
           decision,
@@ -275,8 +305,8 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
     },
 
     async onFallBackstop(episode, decision, steps = []) {
-      const copy = alertCopy('fall', decision, { zone: episode.zone });
-      const { alertId, created } = await ensureEpisodeAlert(episode, () => ({
+      const copy = alertCopy('fall', decision, { zone: locationForCopy(episode.zone) });
+      const { alertId, created, owned } = await ensureEpisodeAlert(episode, () => ({
         type: 'fall',
         severity: 'urgent',
         status: 'open',
@@ -291,7 +321,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         escalationLevel: 0,
       }));
 
-      if (!created) {
+      if (owned && !created) {
         await repos.alerts.update(homeId, alertId, {
           decision,
           contextLine: copy.contextLine,
@@ -306,8 +336,8 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
     },
 
     async onHelp(event) {
-      const copy = alertCopy('help', 'pose_only', { zone: event.zone });
-      return createAndNotify({
+      const copy = alertCopy('help', 'pose_only', { zone: locationForCopy(event.zone) });
+      const incident = await createCameraIncident({
         type: 'help',
         severity: 'urgent',
         status: 'open',
@@ -320,6 +350,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         hasImage: false,
         escalationLevel: 0,
       });
+      return incident.id;
     },
 
     async onAbsence(event, timezone) {
@@ -389,9 +420,10 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
     },
 
     async resolveEpisode(episodeId, reason) {
-      const alertId = episodeToAlertId.get(episodeId)
+      const episodeAlert = episodeAlerts.get(episodeId)
         ?? await inflightEpisodeCreate.get(episodeId);
-      if (!alertId) return false;
+      if (!episodeAlert?.owned) return false;
+      const { alertId } = episodeAlert;
 
       const current = await repos.alerts.get(homeId, alertId);
       if (!current) return false;

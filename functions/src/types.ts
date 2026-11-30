@@ -121,6 +121,8 @@ export interface AlertDoc {
   title: string;
   contextLine: string;
   zone?: string;
+  readonly cameraId?: string;
+  readonly cameraName?: string;
   detectedAt: number;
   serverAt: TimestampLike;
   decision?: Decision;
@@ -165,6 +167,8 @@ export interface PushData {
   kind: 'alert' | 'alert_update' | 'hub_status';
   homeId: string;
   alertId?: string;
+  cameraId?: string;
+  cameraName?: string;
   type?: AlertType;
   severity?: Severity;
   status?: AlertStatus;

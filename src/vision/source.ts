@@ -151,7 +151,9 @@ function isLocalHostname(hostname: string): boolean {
 export async function openWebRtcSource(
   video: HTMLVideoElement,
   url: string,
+  signal?: AbortSignal,
 ): Promise<{ stop(): void; pc: RTCPeerConnection }> {
+  signal?.throwIfAborted();
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -187,6 +189,7 @@ export async function openWebRtcSource(
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    signal?.removeEventListener('abort', stop);
     try {
       pc.ontrack = null;
       pc.close();
@@ -195,6 +198,7 @@ export async function openWebRtcSource(
     }
     resetVideoElement(video);
   };
+  signal?.addEventListener('abort', stop, { once: true });
 
   try {
     pc.addTransceiver('video', { direction: 'recvonly' });
@@ -211,8 +215,10 @@ export async function openWebRtcSource(
     };
 
     const offer = await pc.createOffer();
+    signal?.throwIfAborted();
     await pc.setLocalDescription(offer);
     await waitForIceGathering(pc, 1500);
+    signal?.throwIfAborted();
 
     const localSdp = pc.localDescription?.sdp ?? offer.sdp ?? '';
     let response: Response;
@@ -224,8 +230,10 @@ export async function openWebRtcSource(
           Accept: 'application/sdp, application/json, text/plain',
         },
         body: localSdp,
+        signal,
       });
     } catch (err) {
+      signal?.throwIfAborted();
       const detail = err instanceof Error ? err.message : String(err);
       throw new Error(
         `Could not reach go2rtc at ${parsed.origin}. Check that go2rtc is running locally with api.origin="*" and that Chrome Private Network Access is allowed (${detail}).`,
@@ -244,6 +252,7 @@ export async function openWebRtcSource(
 
     const contentType = response.headers.get('content-type') ?? '';
     const bodyText = await response.text();
+    signal?.throwIfAborted();
     let answerSdp = bodyText;
 
     if (contentType.includes('application/json') || bodyText.trimStart().startsWith('{')) {

@@ -229,6 +229,85 @@ describe('alertService', () => {
     expect(ruleAlert?.matchedRuleIds).toEqual(['r1', 'r2']);
   });
 
+  it('records the source camera and uses its name when a fall or help event has no zone', async () => {
+    const repos = createMemoryRepos();
+    const camera = { id: 'hallway_camera', name: 'hallway' };
+    const svc = createAlertService({
+      repos,
+      homeId,
+      camera,
+      getSettings: () => ({ cloudFramesAllowed: true, alertImagesEnabled: false, strictLocal: false }),
+      privacy: { active: () => false, untilMs: () => null },
+      notifyBrowser: false,
+    });
+
+    const fallId = await svc.onFallImmediate(makeEpisode({ zone: undefined }));
+    expect(await repos.alerts.get(homeId, fallId)).toMatchObject({
+      title: 'Possible fall in the hallway',
+      cameraId: 'hallway_camera',
+      cameraName: 'hallway',
+    });
+    expect((await repos.alerts.get(homeId, fallId))?.zone).toBeUndefined();
+
+    const help = { type: 'help_gesture', trackId: 't1', t: 100 } as const;
+    const helpId = await svc.onHelp(help);
+    expect(await repos.alerts.get(homeId, helpId)).toMatchObject({
+      contextLine: 'Both hands held up for help in the hallway.',
+      cameraId: 'hallway_camera',
+      cameraName: 'hallway',
+    });
+
+    const namedZoneId = await svc.onHelp({ ...help, zone: 'dining_room' });
+    expect(await repos.alerts.get(homeId, namedZoneId)).toMatchObject({
+      contextLine: 'Both hands held up for help in the dining room.',
+      zone: 'dining_room',
+      cameraId: 'hallway_camera',
+      cameraName: 'hallway',
+    });
+  });
+
+  it('keeps updates and resolution on the camera that created the shared alert', async () => {
+    const repos = createMemoryRepos();
+    const deps = {
+      repos,
+      homeId,
+      getSettings: () => ({ cloudFramesAllowed: true, alertImagesEnabled: true, strictLocal: false }),
+      privacy: { active: () => false, untilMs: () => null },
+      notifyBrowser: false,
+    };
+    const first = createAlertService({ ...deps, camera: { id: 'first', name: 'Hallway' } });
+    const alertId = await first.onFallImmediate(makeEpisode());
+    const claimSharedIncident = vi.fn(async () => ({ id: alertId, created: false }));
+    const second = createAlertService({
+      ...deps,
+      camera: { id: 'second', name: 'Kitchen' },
+      claimSharedIncident,
+    });
+
+    const episode = makeEpisode();
+    expect(await second.onFallImmediate(episode)).toBe(alertId);
+    expect(claimSharedIncident).toHaveBeenCalledWith({
+      cameraId: 'second',
+      zone: episode.zone,
+      type: 'fall',
+      detectedAt: episode.detectedAt,
+      severity: 'urgent',
+    }, expect.any(Function));
+    expect(await second.onFallEnriched(episode, {
+      action: 'alert',
+      decision: 'confirmed_in_cloud',
+      steps: [],
+    }, 'second-camera-frame')).toBe(alertId);
+    await second.onFallBackstop(episode, 'backstop_2min');
+    expect(await second.resolveEpisode(episode.id, 'Track stood up')).toBe(false);
+    expect(await repos.alerts.get(homeId, alertId)).toMatchObject({
+      status: 'open',
+      decision: 'unconfirmed',
+      cameraId: 'first',
+      hasImage: false,
+    });
+  });
+
   it('resolveEpisode transitions open -> auto_resolved and acknowledged -> resolved', async () => {
     const repos = createMemoryRepos();
     const svc = createAlertService({

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/alert.dart';
 import '../models/home.dart';
+import '../models/home_camera.dart';
 import '../models/timeline.dart';
+import 'remote_camera_view.dart';
 
 class FirestoreRepo {
   FirestoreRepo({FirebaseFirestore? db})
@@ -25,6 +27,67 @@ class FirestoreRepo {
       return HomeDoc.fromMap(snap.id, data);
     });
   }
+
+  Stream<List<HomeCamera>> watchHomeCameras(String homeId) {
+    return _db
+        .collection('homes')
+        .doc(homeId)
+        .collection('cameras')
+        .snapshots()
+        .map((snap) {
+      final cameras = snap.docs
+          .map((doc) => HomeCamera.fromMap(doc.id, doc.data()))
+          .whereType<HomeCamera>()
+          .toList();
+      cameras.sort((a, b) {
+        final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return byName == 0 ? a.id.compareTo(b.id) : byName;
+      });
+      return cameras;
+    });
+  }
+
+  Stream<bool?> watchRemoteCameraAccess(String homeId) {
+    return _db
+        .collection('homes')
+        .doc(homeId)
+        .collection('cameraAccess')
+        .doc('settings')
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) => snap.metadata.isFromCache
+            ? null
+            : snap.data()?['remoteEnabled'] == true);
+  }
+
+  Stream<Map<String, CameraHealth>> watchCameraHealth(String homeId) {
+    return _db
+        .collection('homes')
+        .doc(homeId)
+        .collection('cameraStatus')
+        .snapshots()
+        .map((snap) {
+      final status = <String, CameraHealth>{};
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final state = data['state'];
+        final updatedAt = timestampToDateTime(data['updatedAt']);
+        if (state is String && updatedAt != null) {
+          status[doc.id] = CameraHealth(state: state, updatedAt: updatedAt);
+        }
+      }
+      return status;
+    });
+  }
+
+  Future<RemoteCameraView> openRemoteCameraView(
+    String homeId,
+    String cameraId,
+  ) =>
+      RemoteCameraView.open(
+        firestore: _db,
+        homeId: homeId,
+        cameraId: cameraId,
+      );
 
   Stream<HubStatusDoc?> watchHubStatus(String homeId) {
     return _db
@@ -317,8 +380,19 @@ class FirestoreRepo {
     required String homeId,
     required List<HomeZone> zones,
   }) async {
-    await _db.collection('homes').doc(homeId).update({
-      'zones': zones.take(16).map((z) => z.toMap()).toList(),
+    final home = _db.collection('homes').doc(homeId);
+    await _db.runTransaction((tx) async {
+      final snapshot = await tx.get(home);
+      final stored = snapshot.data()?['zones'];
+      final cameraZones = stored is List
+          ? stored.whereType<Map>().where((zone) => zone['cameraId'] is String)
+          : const <Map>[];
+      if (zones.length + cameraZones.length > 16) {
+        throw StateError('A home can have up to 16 zones across all cameras.');
+      }
+      tx.update(home, {
+        'zones': [...cameraZones, ...zones.map((zone) => zone.toMap())],
+      });
     });
   }
 

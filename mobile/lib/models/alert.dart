@@ -64,6 +64,8 @@ class AlertDoc {
     required this.hasImage,
     required this.escalationLevel,
     this.zone,
+    this.cameraId,
+    this.cameraName,
     this.serverAt,
     this.decision,
     this.routeSteps = const [],
@@ -85,6 +87,8 @@ class AlertDoc {
   final String title;
   final String contextLine;
   final String? zone;
+  final String? cameraId;
+  final String? cameraName;
   final int detectedAtMs;
   final DateTime? serverAt;
   final String? decision;
@@ -139,6 +143,8 @@ class AlertDoc {
       title: (map['title'] as String?) ?? 'Safety alert',
       contextLine: (map['contextLine'] as String?) ?? '',
       zone: map['zone'] as String?,
+      cameraId: map['cameraId'] as String?,
+      cameraName: map['cameraName'] as String?,
       detectedAtMs: dynamicToInt(map['detectedAt']) ?? 0,
       serverAt: timestampToDateTime(map['serverAt']),
       decision: map['decision'] as String?,

@@ -58,6 +58,8 @@ export interface UserDoc {                       // users/{uid}
 export interface Zone {
   id: string;
   name: string;                                  // e.g. "kitchen"
+  cameraId?: string;
+  overlapGroup?: string;
   type: ZoneType;
   points: [number, number][];                    // normalised 0..1, x,y
 }
@@ -113,6 +115,8 @@ export interface AlertDoc {                      // homes/{homeId}/alerts/{alert
   title: string;                                 // "Possible fall in the kitchen"
   contextLine: string;                           // "On the floor beside the table, not moving"
   zone?: string;
+  readonly cameraId?: string;
+  readonly cameraName?: string;                   // Camera label when the alert was created
   detectedAt: number;
   serverAt: Timestamp;
   decision?: Decision;
@@ -185,6 +189,7 @@ export interface AnswerDoc {                     // homes/{homeId}/answers/{comm
 export interface HubStatusDoc {                  // homes/{homeId}/hubStatus/current
   lastBeatAt: Timestamp;
   hubId: string;
+  hubUid?: string;
   state: HubState;
   camera: "ok" | "offline" | "paused";
   ai: { text: AiReadiness; image: AiReadiness };
@@ -238,6 +243,8 @@ export interface PushData {
   kind: "alert" | "alert_update" | "hub_status";
   homeId: string;
   alertId?: string;
+  cameraId?: string;
+  cameraName?: string;
   title?: string;                                // included for Android data-only display
   body?: string;                                 // included for Android data-only display
   type?: AlertType;

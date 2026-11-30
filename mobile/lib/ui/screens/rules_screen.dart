@@ -151,7 +151,7 @@ class RulesScreen extends StatelessWidget {
                       ),
                       icon: const Icon(Icons.videocam_outlined, size: 18),
                       label: Text(
-                        'Live Camera & Room Zones (${home?.zones.length ?? 0})',
+                        'Room Zones (${home?.zones.length ?? 0})',
                       ),
                     ),
                   ],

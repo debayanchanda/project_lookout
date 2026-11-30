@@ -20,6 +20,7 @@ import '../../services/storage_service.dart';
 import '../screens/alert_detail_screen.dart';
 import '../screens/alerts_screen.dart';
 import '../screens/assistant_screen.dart';
+import '../screens/cameras_screen.dart';
 import '../screens/rules_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/zone_editor_screen.dart';
@@ -82,6 +83,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
   String? _highlightedTime;
+  MaterialPageRoute<void>? _cameraRoute;
   final ValueNotifier<AssistantMode> _assistantMode =
       ValueNotifier<AssistantMode>(AssistantMode.ask);
 
@@ -150,6 +152,7 @@ class _HomeShellState extends State<HomeShell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.homeId != widget.homeId ||
         oldWidget.demoController != widget.demoController) {
+      _closeCameras();
       _initStreams();
     }
   }
@@ -176,8 +179,37 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    _closeCameras();
     _assistantMode.dispose();
     super.dispose();
+  }
+
+  void _openCameras() {
+    if (_cameraRoute != null) return;
+    final homeId = widget.homeId;
+    final repo = widget.repo;
+    final route = MaterialPageRoute<void>(
+      builder: (_) => CamerasScreen(
+        home: repo.watchHome(homeId),
+        cameras: repo.watchHomeCameras(homeId),
+        cameraHealth: repo.watchCameraHealth(homeId),
+        remoteAccess: repo.watchRemoteCameraAccess(homeId),
+        openRemote: (cameraId) => repo.openRemoteCameraView(homeId, cameraId),
+      ),
+    );
+    _cameraRoute = route;
+    Navigator.of(context).push(route).whenComplete(() {
+      if (_cameraRoute == route) _cameraRoute = null;
+    });
+  }
+
+  void _closeCameras() {
+    final route = _cameraRoute;
+    _cameraRoute = null;
+    if (route == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
   }
 
   void _openAlertById(String alertId) {
@@ -282,6 +314,12 @@ class _HomeShellState extends State<HomeShell> {
               demoController: widget.demoController,
             ),
           ),
+          if (!widget.isPreview)
+            IconButton(
+              tooltip: 'Live cameras',
+              onPressed: _openCameras,
+              icon: const Icon(Icons.videocam_outlined),
+            ),
           const SizedBox(width: 4),
           IconButton(
             tooltip: 'Settings',
@@ -414,7 +452,9 @@ class _HomeShellState extends State<HomeShell> {
                       MaterialPageRoute(
                         builder: (_) => ZoneEditorScreen(
                           homeName: home.name,
-                          initialZones: home.zones,
+                          initialZones: home.zones
+                              .where((zone) => zone.cameraId == null)
+                              .toList(),
                           bridge: widget.bridge,
                           cloudModel: widget.config.cloudFastModel,
                           canSaveToHome: !widget.isPreview,

@@ -23,6 +23,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
   where,
   type Firestore,
   type Unsubscribe,
@@ -48,6 +49,8 @@ import type {
 } from '@contract/types';
 import type { RuleDoc } from '@/types/app';
 import { db as defaultDb, functions as defaultFunctions, storage as defaultStorage } from '@/data/firebase';
+import { normalizeCameras, type CameraConfig, type CameraState } from './cameraCatalog';
+export type { CameraConfig, CameraState } from './cameraCatalog';
 
 export type WithId<T> = T & { id: string };
 
@@ -98,6 +101,13 @@ export interface AcknowledgeResult {
 }
 
 export interface LookoutRepos {
+  cameras: {
+    list(homeId: string): Promise<CameraConfig[]>;
+    replace(homeId: string, cameras: CameraConfig[]): Promise<void>;
+    setState(homeId: string, cameraId: string, state: CameraState): Promise<void>;
+    watchRemoteAccess(homeId: string, cb: (enabled: boolean) => void): Unsubscribe;
+    setRemoteAccess(homeId: string, enabled: boolean): Promise<void>;
+  };
   homes: {
     get(homeId: string): Promise<WithId<HomeDoc> | null>;
     watch(homeId: string, cb: (home: WithId<HomeDoc> | null) => void): Unsubscribe;
@@ -290,6 +300,8 @@ function buildAlertCreatePayload(alert: Omit<AlertDoc, 'serverAt'>): Record<stri
     title: (alert.title || 'Safety alert').slice(0, 160),
     contextLine: (alert.contextLine ?? '').slice(0, 500),
     zone: alert.zone ? alert.zone.slice(0, 100) : undefined,
+    cameraId: alert.cameraId,
+    cameraName: alert.cameraName?.slice(0, 80),
     detectedAt: alert.detectedAt,
     decision: alert.decision,
     matchedRuleIds:
@@ -374,6 +386,42 @@ export function createFirestoreRepos(
   storage: FirebaseStorage | null = defaultStorage,
 ): LookoutRepos {
   return {
+    cameras: {
+      async list(homeId) {
+        const snap = await getDocs(collection(requireDb(db), 'homes', homeId, 'cameras'));
+        return snap.docs.map((item) => ({ ...(item.data() as Omit<CameraConfig, 'id'>), id: item.id }));
+      },
+      async replace(homeId, cameras) {
+        const firestore = requireDb(db);
+        const path = collection(firestore, 'homes', homeId, 'cameras');
+        const entries = normalizeCameras(cameras);
+        const ids = new Set(entries.map(({ id }) => id));
+        const existing = await getDocs(path);
+        const batch = writeBatch(firestore);
+        for (const { id, ...camera } of entries) batch.set(doc(path, id), camera);
+        for (const item of existing.docs) {
+          if (!ids.has(item.id)) batch.delete(item.ref);
+        }
+        await batch.commit();
+      },
+      async setState(homeId, cameraId, state) {
+        await setDoc(doc(requireDb(db), 'homes', homeId, 'cameraStatus', cameraId), {
+          state,
+          updatedAt: serverTimestamp(),
+        });
+      },
+      watchRemoteAccess(homeId, cb) {
+        if (!db) {
+          cb(false);
+          return () => {};
+        }
+        return onSnapshot(doc(db, 'homes', homeId, 'cameraAccess', 'settings'),
+          (snapshot) => cb(snapshot.data()?.remoteEnabled === true), () => cb(false));
+      },
+      async setRemoteAccess(homeId, remoteEnabled) {
+        await setDoc(doc(requireDb(db), 'homes', homeId, 'cameraAccess', 'settings'), { remoteEnabled });
+      },
+    },
     homes: {
       async get(homeId) {
         const snap = await getDoc(doc(requireDb(db), 'homes', homeId));
@@ -887,6 +935,8 @@ export function createMemoryRepos(): MemoryLookoutRepos {
 
   const users = new Map<string, UserDoc>();
   const homes = new Map<string, HomeDoc>();
+  const cameras = new Map<string, CameraConfig[]>();
+  const remoteAccess = new Map<string, boolean>();
   const members = new Map<string, Map<string, MemberDoc>>();
   const contacts = new Map<string, Map<string, ContactDoc>>();
   const rules = new Map<string, Map<string, RuleDoc>>();
@@ -935,6 +985,24 @@ export function createMemoryRepos(): MemoryLookoutRepos {
   };
 
   const repos: MemoryLookoutRepos = {
+    cameras: {
+      async list(homeId) {
+        return clone(cameras.get(homeId) ?? []);
+      },
+      async replace(homeId, entries) {
+        cameras.set(homeId, normalizeCameras(entries));
+      },
+      async setState() {
+        // Local demo status is held by the running Hub.
+      },
+      watchRemoteAccess(homeId, cb) {
+        return subscribe(`cameraAccess:${homeId}`, () => cb(remoteAccess.get(homeId) === true));
+      },
+      async setRemoteAccess(homeId, enabled) {
+        remoteAccess.set(homeId, enabled);
+        emit(`cameraAccess:${homeId}`);
+      },
+    },
     seedRaw(data) {
       if (data.users) {
         for (const [uid, docData] of Object.entries(data.users)) {

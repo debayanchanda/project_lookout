@@ -142,6 +142,17 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (alert.cameraName case final cameraName?)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            cameraName,
+                            style: const TextStyle(
+                              color: LookoutTheme.muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       if (alert.contextLine.isNotEmpty) ...[
                         const SizedBox(height: 10),
                         Text(

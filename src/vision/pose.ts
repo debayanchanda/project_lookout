@@ -193,6 +193,7 @@ export interface PoseRunnerOptions {
   numPoses?: number;
   targetFps?: number;
   minConfidence?: number;
+  useVideoFrameCallback?: boolean;
 }
 
 export interface PoseRunnerHandle {
@@ -219,6 +220,7 @@ export async function createPoseRunner(
   });
 
   const useRvfc =
+    opts.useVideoFrameCallback !== false &&
     typeof video.requestVideoFrameCallback === 'function' &&
     typeof video.cancelVideoFrameCallback === 'function';
 

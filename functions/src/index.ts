@@ -22,3 +22,4 @@ export { createTelegramLink, telegramWebhook, sendTestAlert } from './telegram';
 export { cleanupDemoHomes } from './cleanupDemoHomes';
 export { reserveAiBudget } from './aiBudget';
 export { onNoteWrite } from './onNoteWrite';
+export { openRemoteCameraView, getRemoteCameraIce } from './remoteCamera';
