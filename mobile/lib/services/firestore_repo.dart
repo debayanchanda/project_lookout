@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import '../models/alert.dart';
 import '../models/home.dart';
+import '../models/home_camera.dart';
 import '../models/timeline.dart';
+import 'remote_camera_view.dart';
 
 class FirestoreRepo {
   FirestoreRepo({FirebaseFirestore? db})
@@ -11,11 +14,24 @@ class FirestoreRepo {
   final FirebaseFirestore _db;
 
   Stream<UserDoc?> watchUser(String uid) {
-    return _db.collection('users').doc(uid).snapshots().map((snap) {
-      final data = snap.data();
-      if (!snap.exists || data == null) return null;
-      return UserDoc.fromMap(snap.id, data);
-    });
+    return _db
+        .collection('users')
+        .doc(uid)
+        .snapshots(includeMetadataChanges: true)
+        .expand<UserDoc?>((snap) {
+          final data = snap.data();
+          final user = data == null ? null : UserDoc.fromMap(snap.id, data);
+          final metadata = snap.metadata;
+          final confirmed = !metadata.isFromCache && !metadata.hasPendingWrites;
+          // Only a server-confirmed empty list should lead to pairing.
+          if (!confirmed && (user == null || user.homes.isEmpty)) {
+            return const [];
+          }
+          if (confirmed) {
+            debugPrint('Firestore synced ${user?.homes.length ?? 0} homes.');
+          }
+          return [user];
+        });
   }
 
   Stream<HomeDoc?> watchHome(String homeId) {
@@ -25,6 +41,76 @@ class FirestoreRepo {
       return HomeDoc.fromMap(snap.id, data);
     });
   }
+
+  Future<String?> fetchHomeName(String homeId) async {
+    final snap = await _db.collection('homes').doc(homeId).get();
+    final name = snap.data()?['name'];
+    if (name is String && name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    return null;
+  }
+
+  Stream<List<HomeCamera>> watchHomeCameras(String homeId) {
+    return _db
+        .collection('homes')
+        .doc(homeId)
+        .collection('cameras')
+        .snapshots()
+        .map((snap) {
+      final cameras = snap.docs
+          .map((doc) => HomeCamera.fromMap(doc.id, doc.data()))
+          .whereType<HomeCamera>()
+          .toList();
+      cameras.sort((a, b) {
+        final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return byName == 0 ? a.id.compareTo(b.id) : byName;
+      });
+      return cameras;
+    });
+  }
+
+  Stream<bool?> watchRemoteCameraAccess(String homeId) {
+    return _db
+        .collection('homes')
+        .doc(homeId)
+        .collection('cameraAccess')
+        .doc('settings')
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) => snap.metadata.isFromCache
+            ? null
+            : snap.data()?['remoteEnabled'] == true);
+  }
+
+  Stream<Map<String, CameraHealth>> watchCameraHealth(String homeId) {
+    return _db
+        .collection('homes')
+        .doc(homeId)
+        .collection('cameraStatus')
+        .snapshots()
+        .map((snap) {
+      final status = <String, CameraHealth>{};
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        final state = data['state'];
+        final updatedAt = timestampToDateTime(data['updatedAt']);
+        if (state is String && updatedAt != null) {
+          status[doc.id] = CameraHealth(state: state, updatedAt: updatedAt);
+        }
+      }
+      return status;
+    });
+  }
+
+  Future<RemoteCameraView> openRemoteCameraView(
+    String homeId,
+    String cameraId,
+  ) =>
+      RemoteCameraView.open(
+        firestore: _db,
+        homeId: homeId,
+        cameraId: cameraId,
+      );
 
   Stream<HubStatusDoc?> watchHubStatus(String homeId) {
     return _db
@@ -316,9 +402,36 @@ class FirestoreRepo {
   Future<void> updateZones({
     required String homeId,
     required List<HomeZone> zones,
+    String? cameraId,
   }) async {
-    await _db.collection('homes').doc(homeId).update({
-      'zones': zones.take(16).map((z) => z.toMap()).toList(),
+    final home = _db.collection('homes').doc(homeId);
+    await _db.runTransaction((tx) async {
+      final snapshot = await tx.get(home);
+      final stored = snapshot.data()?['zones'];
+      final existing = stored is List
+          ? stored.whereType<Map>().toList()
+          : const <Map>[];
+      final preserved = cameraId == null
+          ? existing.where((zone) => zone['cameraId'] is String).toList()
+          : existing.where((zone) => zone['cameraId'] != cameraId).toList();
+      final next = zones
+          .map(
+            (zone) => HomeZone(
+              id: zone.id,
+              name: zone.name,
+              type: zone.type,
+              points: zone.points,
+              cameraId: cameraId ?? zone.cameraId,
+              overlapGroup: zone.overlapGroup,
+            ).toMap(),
+          )
+          .toList();
+      if (preserved.length + next.length > 16) {
+        throw StateError('A home can have up to 16 zones across all cameras.');
+      }
+      tx.update(home, {
+        'zones': [...preserved, ...next],
+      });
     });
   }
 

@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../ai/time_parse.dart';
 import '../../demo/demo_home_data.dart';
@@ -20,17 +21,32 @@ Future<void> showStatusPrivacySheet({
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: LookoutTheme.surfaceBg,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    builder: (_) => _StatusPrivacySheet(
-      home: home,
-      hubStatus: hubStatus,
-      uid: uid,
-      repo: repo,
-      bridge: bridge,
-      demoController: demoController,
+    backgroundColor: Colors.transparent,
+    builder: (_) => ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: LookoutTheme.surfaceBg.withValues(alpha: 0.86),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withValues(alpha: 0.8),
+                width: 1.2,
+              ),
+            ),
+          ),
+          child: _StatusPrivacySheet(
+            home: home,
+            hubStatus: hubStatus,
+            uid: uid,
+            repo: repo,
+            bridge: bridge,
+            demoController: demoController,
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -98,8 +114,8 @@ class _StatusPrivacySheetState extends State<_StatusPrivacySheet> {
       Navigator.of(context).pop();
       final msg = hubOnline
           ? (minutes == 0
-              ? 'Sent request to end privacy mode.'
-              : 'Requested $minutes min privacy mode.')
+                ? 'Sent request to end privacy mode.'
+                : 'Requested $minutes min privacy mode.')
           : 'Pending: home computer is offline. It will apply when back online.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {
@@ -156,7 +172,9 @@ class _StatusPrivacySheetState extends State<_StatusPrivacySheet> {
                 color: LookoutTheme.cardBg,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: privacyActive ? LookoutTheme.info : LookoutTheme.border,
+                  color: privacyActive
+                      ? LookoutTheme.info
+                      : LookoutTheme.border,
                   width: privacyActive ? 1.5 : 1,
                 ),
               ),
@@ -227,8 +245,9 @@ class _StatusPrivacySheetState extends State<_StatusPrivacySheet> {
                       for (final m in const [15, 30, 60]) ...[
                         Expanded(
                           child: OutlinedButton(
-                            onPressed:
-                                _sendingPrivacy ? null : () => _sendPrivacy(m),
+                            onPressed: _sendingPrivacy
+                                ? null
+                                : () => _sendPrivacy(m),
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size(0, 44),
                               padding: EdgeInsets.zero,
@@ -245,8 +264,9 @@ class _StatusPrivacySheetState extends State<_StatusPrivacySheet> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed:
-                            _sendingPrivacy ? null : () => _sendPrivacy(0),
+                        onPressed: _sendingPrivacy
+                            ? null
+                            : () => _sendPrivacy(0),
                         style: FilledButton.styleFrom(
                           minimumSize: const Size(0, 44),
                         ),
@@ -273,10 +293,7 @@ class _StatusPrivacySheetState extends State<_StatusPrivacySheet> {
                 children: [
                   const Text(
                     'System Health',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 10),
                   _HealthRow(
@@ -289,10 +306,7 @@ class _StatusPrivacySheetState extends State<_StatusPrivacySheet> {
                         ? '${hubStatus.camera} · ${hubStatus.fps.toStringAsFixed(0)} fps'
                         : 'Not connected',
                   ),
-                  _HealthRow(
-                    label: 'Home timezone',
-                    value: home.timezone,
-                  ),
+                  _HealthRow(label: 'Home timezone', value: home.timezone),
                   _HealthRow(
                     label: 'Phone on-device AI',
                     value: _avail != null

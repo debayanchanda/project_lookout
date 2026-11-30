@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'ai/ai_telemetry.dart';
 import 'ai/time_parse.dart';
 import 'config/constants.dart';
@@ -23,6 +24,7 @@ import 'ui/screens/sign_in_screen.dart';
 import 'ui/screens/smoke_test_screen.dart';
 import 'ui/shell/app_shell.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/shared_widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,24 +33,39 @@ Future<void> main() async {
   await Firebase.initializeApp();
 
   // App Check must be activated BEFORE Firestore, Storage, Functions, or AI Logic.
-  try {
-    await FirebaseAppCheck.instance.activate(
-      providerAndroid: kReleaseMode
-          ? const AndroidPlayIntegrityProvider()
-          : const AndroidDebugProvider(),
-      providerApple: kReleaseMode
-          ? const AppleAppAttestWithDeviceCheckFallbackProvider()
-          : const AppleDebugProvider(),
-    );
-  } catch (e) {
-    debugPrint('AppCheck activate note: $e');
+  // On iOS, AppDelegate.swift already configures AppCheckProviderFactory before
+  // FirebaseApp.configure() (Debug provider for dev-signed builds with
+  // embedded.mobileprovision, App Attest for App Store builds); calling
+  // activate() here in release mode would overwrite it with App Attest.
+  if (defaultTargetPlatform != TargetPlatform.iOS) {
+    try {
+      await FirebaseAppCheck.instance.activate(
+        providerAndroid: kReleaseMode
+            ? const AndroidPlayIntegrityProvider()
+            : const AndroidDebugProvider(),
+        providerApple: kReleaseMode
+            ? const AppleAppAttestWithDeviceCheckFallbackProvider()
+            : const AppleDebugProvider(),
+      );
+    } catch (e) {
+      debugPrint('AppCheck activate note: $e');
+    }
   }
 
   final config = await AppConfig.load();
   final localRulesStore = LocalRulesStore();
   await localRulesStore.load();
 
-  runApp(LookoutApp(config: config, localRulesStore: localRulesStore));
+  // Preload the Liquid Glass fragment shaders so the first frame doesn't jank.
+  await LiquidGlassWidgets.initialize();
+
+  runApp(
+    LiquidGlassWidgets.wrap(
+      // MaterialApp: honour the app's ThemeData brightness for glass.
+      brightnessResolver: Theme.maybeBrightnessOf,
+      child: LookoutApp(config: config, localRulesStore: localRulesStore),
+    ),
+  );
 }
 
 class LookoutApp extends StatefulWidget {
@@ -138,10 +155,14 @@ class _LookoutAppState extends State<LookoutApp> {
       if (currentUser == null) return;
 
       try {
-        final profile = await _repo.watchUser(currentUser.uid).first;
+        final profile = await _repo
+            .watchUser(currentUser.uid)
+            .timeout(const Duration(seconds: 10))
+            .first;
         if (profile != null && profile.homes.isNotEmpty) return;
-      } catch (_) {
-        // Pairing reports Firebase errors if the signed-in profile is inaccessible.
+      } catch (error) {
+        debugPrint('Could not check home membership after sign-in: $error');
+        return;
       }
       if (!navCtx.mounted || _authService.currentUser?.uid != currentUser.uid) {
         return;
@@ -170,6 +191,51 @@ class _LookoutAppState extends State<LookoutApp> {
     );
   }
 
+  Widget _homeSyncStatus(Object? error) {
+    final code = error is FirebaseException ? error.code : null;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Your homes'),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await _pushService.cleanupOnSignOut();
+              await _authService.signOut();
+            },
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              if (error == null) ...[
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                const Text('Syncing your homes…'),
+              ] else ...[
+                EmptyStateCard(
+                  icon: Icons.cloud_off_outlined,
+                  title: 'Couldn’t sync your homes',
+                  subtitle: code == 'permission-denied'
+                      ? 'Firebase denied access to your home list. Check this build’s App Check registration and retry.'
+                      : 'Check your connection and try again.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () => setState(() => _userStream = null),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -190,12 +256,17 @@ class _LookoutAppState extends State<LookoutApp> {
                 _userStream = null;
               }
 
-              // Signed in -> check for real provisioned homes; fall back to
-              // interactive Preview Shell so user always gets the full 3-tab app.
               if (user != null) {
+                final userStream = _userStreamFor(user.uid);
                 return StreamBuilder<UserDoc?>(
-                  stream: _userStreamFor(user.uid),
+                  key: ObjectKey(userStream),
+                  stream: userStream,
                   builder: (context, userDocSnap) {
+                    if (userDocSnap.hasError ||
+                        userDocSnap.connectionState ==
+                            ConnectionState.waiting) {
+                      return _homeSyncStatus(userDocSnap.error);
+                    }
                     final homes = userDocSnap.data?.homes ?? const <String>[];
                     final selected = _selectedHome;
                     String? activeHomeId;
@@ -203,7 +274,8 @@ class _LookoutAppState extends State<LookoutApp> {
                       if (homes.contains(selected.homeId)) {
                         _selectedHomeConfirmed = true;
                         activeHomeId = selected.homeId;
-                      } else if (userDocSnap.hasData && _selectedHomeConfirmed) {
+                      } else if (userDocSnap.hasData &&
+                          _selectedHomeConfirmed) {
                         // Previously confirmed home was deleted or membership revoked.
                         _selectedHome = null;
                         _selectedHomeConfirmed = false;

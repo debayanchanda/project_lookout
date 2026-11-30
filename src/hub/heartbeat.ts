@@ -19,6 +19,7 @@ export interface HeartbeatSnapshot {
 export interface HeartbeatDeps {
   homeId: string;
   hubId: string;
+  hubUid?: string;
   repos: LookoutRepos;
   getSnapshot: () => HeartbeatSnapshot;
   intervalMs?: number;
@@ -70,6 +71,7 @@ export function createHeartbeat(deps: HeartbeatDeps): HeartbeatController {
       const snap = deps.getSnapshot();
       const payload: Omit<HubStatusDoc, 'lastBeatAt'> = {
         hubId: deps.hubId,
+        ...(deps.hubUid ? { hubUid: deps.hubUid } : {}),
         state: overrideState ?? snap.state,
         camera: snap.camera,
         ai: {

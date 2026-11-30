@@ -26,20 +26,12 @@ class LookoutTheme {
   static const Color infoBg = Color(0xFFEFF6FF);
 
   static List<BoxShadow> get softShadow => const [
-        BoxShadow(
-          color: Color(0x0A141716),
-          blurRadius: 18,
-          offset: Offset(0, 6),
-        ),
-      ];
+    BoxShadow(color: Color(0x0A141716), blurRadius: 18, offset: Offset(0, 6)),
+  ];
 
   static List<BoxShadow> get dockShadow => const [
-        BoxShadow(
-          color: Color(0x1A141716),
-          blurRadius: 28,
-          offset: Offset(0, 10),
-        ),
-      ];
+    BoxShadow(color: Color(0x1A141716), blurRadius: 28, offset: Offset(0, 10)),
+  ];
 
   static ThemeData build() {
     final scheme = ColorScheme.fromSeed(
@@ -110,9 +102,7 @@ class LookoutTheme {
         backgroundColor: cardBg,
         selectedColor: primary.withValues(alpha: 0.14),
         side: const BorderSide(color: border),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         labelStyle: const TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w600,
@@ -134,8 +124,10 @@ class LookoutTheme {
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: primary, width: 1.6),
         ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 15,
+          vertical: 14,
+        ),
       ),
     );
   }

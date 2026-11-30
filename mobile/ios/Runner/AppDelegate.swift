@@ -2,6 +2,7 @@ import FirebaseAppCheck
 import FirebaseCore
 import Flutter
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -34,6 +35,9 @@ import UIKit
       NSLog("LOOKOUT_APPCHECK_DEBUG_TOKEN: %@", debugProvider.localDebugToken())
     }
     #endif
+
+    UNUserNotificationCenter.current().delegate = self
+    application.registerForRemoteNotifications()
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

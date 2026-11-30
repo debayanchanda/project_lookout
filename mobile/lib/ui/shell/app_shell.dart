@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../ai/ai_telemetry.dart';
@@ -20,11 +19,13 @@ import '../../services/storage_service.dart';
 import '../screens/alert_detail_screen.dart';
 import '../screens/alerts_screen.dart';
 import '../screens/assistant_screen.dart';
+import '../screens/cameras_screen.dart';
 import '../screens/rules_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/zone_editor_screen.dart';
 import '../theme.dart';
-import '../widgets/lookout_mark.dart';
+import '../widgets/home_title_switcher.dart';
+import '../widgets/liquid_glass.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/status_privacy_sheet.dart';
 
@@ -82,6 +83,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tabIndex = 0;
   String? _highlightedTime;
+  MaterialPageRoute<void>? _cameraRoute;
   final ValueNotifier<AssistantMode> _assistantMode =
       ValueNotifier<AssistantMode>(AssistantMode.ask);
 
@@ -97,6 +99,7 @@ class _HomeShellState extends State<HomeShell> {
   Stream<List<RollupDoc>>? _rollupsStream;
   Stream<List<RuleDoc>>? _rulesStream;
   Stream<List<ContactDoc>>? _contactsStream;
+  final Map<String, String> _homeNames = <String, String>{};
 
   @override
   void initState() {
@@ -112,8 +115,9 @@ class _HomeShellState extends State<HomeShell> {
     _askRouter = AskRouter(
       bridge: widget.bridge,
       cloudModel: widget.config.cloudFastModel,
-      maxOnDeviceTokens:
-          widget.config.maxTokensForPlatform(defaultTargetPlatform),
+      maxOnDeviceTokens: widget.config.maxTokensForPlatform(
+        defaultTargetPlatform,
+      ),
       hubTimeoutSec: widget.config.askHubTimeoutSec,
       sendHubAsk: widget.isPreview
           ? null
@@ -135,6 +139,7 @@ class _HomeShellState extends State<HomeShell> {
     );
 
     _initStreams();
+    _loadHomeNames();
 
     if (!widget.isPreview) {
       widget.pushService.initForHome(
@@ -150,7 +155,26 @@ class _HomeShellState extends State<HomeShell> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.homeId != widget.homeId ||
         oldWidget.demoController != widget.demoController) {
+      _closeCameras();
       _initStreams();
+    }
+    if (!listEquals(oldWidget.availableHomeIds, widget.availableHomeIds) ||
+        oldWidget.demoController != widget.demoController) {
+      _loadHomeNames();
+    }
+  }
+
+  void _loadHomeNames() {
+    if (widget.isPreview || widget.availableHomeIds.length <= 1) return;
+    for (final id in widget.availableHomeIds) {
+      if (id == widget.homeId || _homeNames.containsKey(id)) continue;
+      widget.repo
+          .fetchHomeName(id)
+          .then((name) {
+            if (!mounted || name == null) return;
+            setState(() => _homeNames[id] = name);
+          })
+          .catchError((_) {});
     }
   }
 
@@ -176,14 +200,44 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    _closeCameras();
     _assistantMode.dispose();
     super.dispose();
+  }
+
+  void _openCameras() {
+    if (_cameraRoute != null) return;
+    final homeId = widget.homeId;
+    final repo = widget.repo;
+    final route = MaterialPageRoute<void>(
+      builder: (_) => CamerasScreen(
+        home: repo.watchHome(homeId),
+        cameras: repo.watchHomeCameras(homeId),
+        cameraHealth: repo.watchCameraHealth(homeId),
+        remoteAccess: repo.watchRemoteCameraAccess(homeId),
+        openRemote: (cameraId) => repo.openRemoteCameraView(homeId, cameraId),
+      ),
+    );
+    _cameraRoute = route;
+    Navigator.of(context).push(route).whenComplete(() {
+      if (_cameraRoute == route) _cameraRoute = null;
+    });
+  }
+
+  void _closeCameras() {
+    final route = _cameraRoute;
+    _cameraRoute = null;
+    if (route == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
   }
 
   void _openAlertById(String alertId) {
     if (!mounted) return;
     final demo = widget.demoController;
-    final home = demo?.home ??
+    final home =
+        demo?.home ??
         HomeDoc(
           id: widget.homeId,
           name: 'Home',
@@ -234,8 +288,7 @@ class _HomeShellState extends State<HomeShell> {
           pairingService: widget.pairingService,
           userDisplayName: widget.displayName,
           userEmail: widget.userEmail,
-          availableHomeIds: widget.availableHomeIds,
-          onSelectHome: widget.onSelectHome,
+          pushService: widget.pushService,
           demoController: widget.demoController,
           onSignOut: _signOut,
           onOpenSmokeTest: widget.onOpenSmokeTest,
@@ -256,16 +309,26 @@ class _HomeShellState extends State<HomeShell> {
   }) {
     final openUrgent = alerts.where((a) => a.isOpen && a.isUrgent).toList();
 
-    return Scaffold(
-      extendBody: true,
-      appBar: AppBar(
-        titleSpacing: 18,
-        title: Row(
-          children: [
-            const LookoutMark(),
-            const SizedBox(width: 8),
-            Flexible(child: Text(home.name, overflow: TextOverflow.ellipsis)),
-          ],
+    final mq = MediaQuery.of(context);
+    final showUrgentBar = openUrgent.isNotEmpty && _tabIndex != 0;
+    // GlassScaffold floats the bars above full-bleed content, so each tab
+    // receives the bar heights as MediaQuery padding and scrolls underneath.
+    final topInset = mq.padding.top + 44 + (showUrgentBar ? 52 : 0);
+    final bottomInset = mq.padding.bottom + 100;
+
+    return GlassScaffold(
+      background: const LookoutGlassBackground(),
+      statusBarStyle: GlassStatusBarStyle.auto,
+      appBar: GlassAppBar(
+        centerTitle: false,
+        title: HomeTitleSwitcher(
+          activeHomeId: home.id,
+          activeHomeName: home.name,
+          availableHomeIds: widget.isPreview
+              ? const []
+              : widget.availableHomeIds,
+          homeNames: _homeNames,
+          onSelectHome: widget.isPreview ? null : widget.onSelectHome,
         ),
         actions: [
           StatusPill(
@@ -281,9 +344,16 @@ class _HomeShellState extends State<HomeShell> {
               demoController: widget.demoController,
             ),
           ),
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: 'Settings',
+          if (!widget.isPreview)
+            GlassIconButton(
+              size: 38,
+              semanticLabel: 'Live cameras',
+              onPressed: _openCameras,
+              icon: const Icon(Icons.videocam_outlined),
+            ),
+          GlassIconButton(
+            size: 38,
+            semanticLabel: 'Settings',
             onPressed: () => _openSettings(
               home: home,
               hubStatus: hubStatus,
@@ -291,153 +361,160 @@ class _HomeShellState extends State<HomeShell> {
             ),
             icon: const Icon(Icons.settings_outlined),
           ),
-          const SizedBox(width: 6),
         ],
       ),
-      body: Column(
-        children: [
-          // Show compact urgent bar ONLY when viewing Assistant or Watching tabs
-          // (Today tab promotes the open urgent alert directly into its Hero card).
-          if (openUrgent.isNotEmpty && _tabIndex != 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-              child: Material(
-                color: LookoutTheme.urgent,
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AlertDetailScreen(
-                          home: home,
-                          alertId: openUrgent.first.id,
-                          initialAlert: openUrgent.first,
-                          uid: widget.uid,
-                          displayName: widget.displayName,
-                          repo: widget.repo,
-                          storage: widget.storage,
-                          demoController: widget.demoController,
-                        ),
-                      ),
-                    );
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.notification_important_rounded,
-                          color: Colors.white,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '${openUrgent.first.title} · Tap to inspect',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                        const Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                      ],
+      bodyOverlays: [
+        if (showUrgentBar)
+          Positioned(
+            top: mq.padding.top + 44 + 4,
+            left: 0,
+            right: 0,
+            child: _UrgentBar(
+              alert: openUrgent.first,
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AlertDetailScreen(
+                      home: home,
+                      alertId: openUrgent.first.id,
+                      initialAlert: openUrgent.first,
+                      uid: widget.uid,
+                      displayName: widget.displayName,
+                      repo: widget.repo,
+                      storage: widget.storage,
+                      demoController: widget.demoController,
                     ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
-          Expanded(
-            child: IndexedStack(
-              index: _tabIndex,
-              children: [
-                AlertsScreen(
-                  home: home,
-                  hubStatus: hubStatus,
-                  alerts: alerts,
-                  notes: notes,
-                  rollups: rollups,
-                  daySummariser: _daySummariser,
-                  uid: widget.uid,
-                  displayName: widget.displayName,
-                  repo: widget.repo,
-                  storage: widget.storage,
-                  demoController: widget.demoController,
-                  highlightedTime: _highlightedTime,
-                  onAskTap: () {
-                    _assistantMode.value = AssistantMode.ask;
-                    setState(() => _tabIndex = 1);
-                  },
-                  onConnectHomeTap:
-                      widget.isPreview ? widget.onOpenAccount : null,
-                ),
-                AssistantScreen(
-                  home: home,
-                  hubStatus: hubStatus,
-                  notes: notes,
-                  rollups: rollups,
-                  askRouter: _askRouter,
-                  ruleCompiler: _ruleCompiler,
-                  localRulesStore: widget.localRulesStore,
-                  modeNotifier: _assistantMode,
-                  onJumpToTime: (t) {
-                    setState(() {
-                      _highlightedTime = t;
-                      _tabIndex = 0;
-                    });
-                  },
-                  onOpenWatching: () => setState(() => _tabIndex = 2),
-                ),
-                RulesScreen(
-                  compiler: _ruleCompiler,
-                  localRulesStore: widget.localRulesStore,
-                  home: home,
-                  syncedRules: rules,
-                  onCreateRuleTap: () {
-                    _assistantMode.value = AssistantMode.rule;
-                    setState(() => _tabIndex = 1);
-                  },
-                  onEditZonesTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ZoneEditorScreen(
-                          homeName: home.name,
-                          initialZones: home.zones,
-                          bridge: widget.bridge,
-                          cloudModel: widget.config.cloudFastModel,
-                          canSaveToHome: !widget.isPreview,
-                          onSaveZones: (zones) async {
-                            if (widget.isPreview) return;
-                            await widget.repo.updateZones(
-                              homeId: widget.homeId,
-                              zones: zones,
-                            );
-                          },
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+          ),
+      ],
+      bottomBar: GlassTabBar.bottom(
+        selectedIndex: _tabIndex,
+        onTabSelected: (idx) => setState(() => _tabIndex = idx),
+        // Neutral selection: native iOS tints only the selected glyph, and
+        // never fills the lens with the brand colour.
+        selectedIconColor: LookoutTheme.ink,
+        selectedLabelColor: LookoutTheme.ink,
+        selectedLabelStyle: const TextStyle(decoration: TextDecoration.none),
+        unselectedIconColor: LookoutTheme.muted,
+        unselectedLabelColor: LookoutTheme.muted,
+        unselectedLabelStyle: const TextStyle(decoration: TextDecoration.none),
+        tabs: [
+          GlassTab(
+            icon: _TabIcon(
+              icon: Icons.today_outlined,
+              badge: openUrgent.length,
             ),
+            activeIcon: _TabIcon(
+              icon: Icons.today_rounded,
+              badge: openUrgent.length,
+            ),
+            label: 'Today',
+          ),
+          const GlassTab(
+            icon: Icon(Icons.auto_awesome_outlined),
+            activeIcon: Icon(Icons.auto_awesome_rounded),
+            label: 'Assistant',
+          ),
+          const GlassTab(
+            icon: Icon(Icons.shield_outlined),
+            activeIcon: Icon(Icons.shield_rounded),
+            label: 'Watching',
           ),
         ],
       ),
-      bottomNavigationBar: _FloatingFrostedNavBar(
-        currentIndex: _tabIndex,
-        urgentCount: openUrgent.length,
-        onTap: (idx) => setState(() => _tabIndex = idx),
+      body: Material(
+        type: MaterialType.transparency,
+        child: MediaQuery(
+          data: mq.copyWith(
+            padding: mq.padding.copyWith(top: topInset, bottom: bottomInset),
+          ),
+          child: Column(
+            children: [
+              Expanded(
+                child: IndexedStack(
+                  index: _tabIndex,
+                  children: [
+                    AlertsScreen(
+                      home: home,
+                      hubStatus: hubStatus,
+                      alerts: alerts,
+                      notes: notes,
+                      rollups: rollups,
+                      daySummariser: _daySummariser,
+                      uid: widget.uid,
+                      displayName: widget.displayName,
+                      repo: widget.repo,
+                      storage: widget.storage,
+                      demoController: widget.demoController,
+                      highlightedTime: _highlightedTime,
+                      onAskTap: () {
+                        _assistantMode.value = AssistantMode.ask;
+                        setState(() => _tabIndex = 1);
+                      },
+                      onConnectHomeTap: widget.isPreview
+                          ? widget.onOpenAccount
+                          : null,
+                    ),
+                    AssistantScreen(
+                      home: home,
+                      hubStatus: hubStatus,
+                      notes: notes,
+                      rollups: rollups,
+                      askRouter: _askRouter,
+                      ruleCompiler: _ruleCompiler,
+                      localRulesStore: widget.localRulesStore,
+                      modeNotifier: _assistantMode,
+                      onJumpToTime: (t) {
+                        setState(() {
+                          _highlightedTime = t;
+                          _tabIndex = 0;
+                        });
+                      },
+                      onOpenWatching: () => setState(() => _tabIndex = 2),
+                    ),
+                    RulesScreen(
+                      compiler: _ruleCompiler,
+                      localRulesStore: widget.localRulesStore,
+                      home: home,
+                      syncedRules: rules,
+                      onCreateRuleTap: () {
+                        _assistantMode.value = AssistantMode.rule;
+                        setState(() => _tabIndex = 1);
+                      },
+                      onEditZonesTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => ZoneEditorScreen(
+                              homeName: home.name,
+                              initialZones: home.zones,
+                              cameras: widget.isPreview
+                                  ? null
+                                  : widget.repo.watchHomeCameras(widget.homeId),
+                              bridge: widget.bridge,
+                              cloudModel: widget.config.cloudFastModel,
+                              canSaveToHome: !widget.isPreview,
+                              onSaveZones: (zones, cameraId) async {
+                                if (widget.isPreview) return;
+                                await widget.repo.updateZones(
+                                  homeId: widget.homeId,
+                                  zones: zones,
+                                  cameraId: cameraId,
+                                );
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -463,7 +540,8 @@ class _HomeShellState extends State<HomeShell> {
     return StreamBuilder<HomeDoc?>(
       stream: _homeStream,
       builder: (context, homeSnap) {
-        final home = homeSnap.data ??
+        final home =
+            homeSnap.data ??
             HomeDoc(
               id: widget.homeId,
               name: 'Lookout Home',
@@ -518,127 +596,90 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
-class _FloatingFrostedNavBar extends StatelessWidget {
-  const _FloatingFrostedNavBar({
-    required this.currentIndex,
-    required this.urgentCount,
-    required this.onTap,
-  });
+/// Tab glyph with an optional red count badge (native iOS tab-bar badge).
+class _TabIcon extends StatelessWidget {
+  const _TabIcon({required this.icon, this.badge = 0});
 
-  final int currentIndex;
-  final int urgentCount;
-  final void Function(int index) onTap;
+  final IconData icon;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).padding.bottom;
-    const items = [
-      (Icons.today_outlined, Icons.today_rounded, 'Today'),
-      (Icons.auto_awesome_outlined, Icons.auto_awesome_rounded, 'Assistant'),
-      (Icons.shield_outlined, Icons.shield_rounded, 'Watching'),
-    ];
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        bottomInset > 0 ? bottomInset : 14,
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: LookoutTheme.dockShadow,
+    final glyph = Icon(icon);
+    if (badge <= 0) return glyph;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        glyph,
+        Positioned(
+          right: -8,
+          top: -5,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: LookoutTheme.urgent,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(
+              '$badge',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: LookoutTheme.border.withValues(alpha: 0.9),
+      ],
+    );
+  }
+}
+
+/// Compact urgent-alert banner shown under the glass app bar on non-Today tabs.
+class _UrgentBar extends StatelessWidget {
+  const _UrgentBar({required this.alert, required this.onTap});
+
+  final AlertDoc alert;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+      child: Material(
+        color: LookoutTheme.urgent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.notification_important_rounded,
+                  color: Colors.white,
+                  size: 18,
                 ),
-              ),
-              child: Row(
-                children: List.generate(items.length, (i) {
-                  final selected = i == currentIndex;
-                  final (iconOff, iconOn, label) = items[i];
-                  return Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => onTap(i),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? LookoutTheme.primaryDark
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                Icon(
-                                  selected ? iconOn : iconOff,
-                                  size: 21,
-                                  color: selected
-                                      ? Colors.white
-                                      : LookoutTheme.muted,
-                                ),
-                                if (i == 0 && urgentCount > 0)
-                                  Positioned(
-                                    right: -7,
-                                    top: -4,
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: LookoutTheme.urgent,
-                                        borderRadius: BorderRadius.circular(99),
-                                      ),
-                                      child: Text(
-                                        '$urgentCount',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                                color: selected
-                                    ? Colors.white
-                                    : LookoutTheme.muted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${alert.title} · Tap to inspect',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
                     ),
-                  );
-                }),
-              ),
+                  ),
+                ),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  color: Colors.white,
+                  size: 14,
+                ),
+              ],
             ),
           ),
         ),

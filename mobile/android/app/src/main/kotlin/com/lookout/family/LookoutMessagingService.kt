@@ -70,6 +70,8 @@ class LookoutMessagingService : FirebaseMessagingService() {
         if (kind == "alert_update") {
             val status = data["status"] ?: ""
             if (status == "resolved" || status == "auto_resolved" || status == "acknowledged") {
+                // FCM posts background alerts under the server's tag and ID 0.
+                manager.cancel(alertId, 0)
                 // Replace silently (no sound/vibration) or dismiss if resolved.
                 if (status == "resolved" || status == "auto_resolved") {
                     manager.cancel(notificationId)

@@ -188,7 +188,7 @@ describe('dispatchAlertNotification', () => {
         doc: {
           name: 'Priya',
           role: 'main',
-          channels: { email: 'priya@example.com', telegramChatId: '1001' },
+          channels: { email: 'priya@example.com', telegramChatId: '1001', pushUid: 'u1' },
           verified: { email: true, telegram: true },
         },
       },
@@ -206,7 +206,7 @@ describe('dispatchAlertNotification', () => {
         doc: {
           name: 'Meera',
           role: 'backup',
-          channels: { email: 'meera@example.com', telegramChatId: '2002' },
+          channels: { email: 'meera@example.com', telegramChatId: '2002', pushUid: 'backup' },
           verified: { email: true, telegram: true },
         },
       },
@@ -339,6 +339,85 @@ describe('dispatchAlertNotification', () => {
       'priya@example.com',
     ]);
     expect(h.sentMails[0]!.message.subject).toContain('3rd notice');
+  });
+
+  it('sends the exact alert copy to main devices first and includes backup devices on escalation', async () => {
+    const h = makeHarness();
+    const params = {
+      homeId: 'home_1',
+      alertId: 'alert_1',
+      home: { name: "Mum's flat", timezone: 'Asia/Kolkata', demo: true },
+      alert: makeAlert(),
+      members: [
+        ...h.members,
+        {
+          uid: 'backup',
+          doc: { ...h.members[0]!.doc, role: 'caregiver' as const, fcmTokens: ['tok-backup'] },
+        },
+        {
+          uid: 'hub',
+          doc: { ...h.members[0]!.doc, role: 'hub' as const, fcmTokens: ['tok-hub'] },
+        },
+      ],
+      contacts: h.contacts,
+    };
+
+    await dispatchAlertNotification(h.deps, {
+      ...params,
+      transition: 'created',
+      transitionKey: 'created',
+      includeBackups: false,
+    });
+    await dispatchAlertNotification(h.deps, {
+      ...params,
+      transition: 'escalate_backup',
+      transitionKey: 'esc_3_lvl2',
+      noticeNumber: 3,
+      escalationLevel: 2,
+      includeBackups: true,
+    });
+
+    const body = '14:02 · On the floor beside the table, not moving';
+    const alertRoute = { homeId: 'home_1', alertId: 'alert_1', type: 'fall', severity: 'urgent' };
+    expect(h.sentFcm).toMatchObject([
+      {
+        tokens: ['tok-valid', 'tok-stale'],
+        notification: { title: 'Possible fall in the kitchen', body },
+        data: { ...alertRoute, escalationLevel: '0' },
+      },
+      {
+        tokens: ['tok-valid', 'tok-stale', 'tok-backup'],
+        notification: { title: 'Still unacknowledged (3rd notice): Possible fall in the kitchen', body },
+        data: { ...alertRoute, escalationLevel: '2' },
+      },
+    ]);
+  });
+
+  it.each([
+    ['Possible fall by the sofa', '14:02 · Camera: Hallway · On the floor beside the table, not moving'],
+    ['Possible fall in the hallway', '14:02 · On the floor beside the table, not moving'],
+  ])('includes the camera ID and identifies the camera in a push titled "%s"', async (title, body) => {
+    const h = makeHarness();
+    await dispatchAlertNotification(h.deps, {
+      homeId: 'home_1',
+      alertId: 'alert_1',
+      home: { name: "Mum's flat", timezone: 'Asia/Kolkata', demo: true },
+      alert: makeAlert({ title, zone: 'sofa', cameraId: 'hallway_camera', cameraName: 'Hallway' }),
+      members: h.members,
+      contacts: [],
+      transition: 'created',
+      transitionKey: 'created',
+    });
+
+    expect(h.sentFcm).toMatchObject([{
+      notification: { title, body },
+      data: {
+        homeId: 'home_1',
+        alertId: 'alert_1',
+        cameraId: 'hallway_camera',
+        cameraName: 'Hallway',
+      },
+    }]);
   });
 
   it('deduplicates retries within a home without suppressing alerts in other homes', async () => {

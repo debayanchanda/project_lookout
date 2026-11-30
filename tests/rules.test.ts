@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
+import { arrayUnion, collection, deleteDoc, deleteField, doc, getDoc, getDocs, increment, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, where } from 'firebase/firestore';
 import { getBytes, ref, uploadBytes } from 'firebase/storage';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Run npm run test:emulators to test against isolated demo-lookout emulators.');
@@ -52,6 +52,60 @@ describe('Firebase tenant and field permissions', () => {
   it('allows the mobile alert query and note reads',async()=>{
     await assertSucceeds(getDocs(query(collection(db('carer'),'homes/home/alerts'),orderBy('serverAt','desc'))));
     await assertSucceeds(getDoc(at('carer','homes/home/notes/note')));
+  });
+  it('shares only local camera metadata with home members', async () => {
+    const path = 'homes/home/cameras/hall';
+    const camera = { name: 'Hall', stream: 'hall', hubUrl: 'http://hub.local:1984' };
+    await assertSucceeds(setDoc(at('hub', path), camera));
+    await assertSucceeds(getDoc(at('carer', path)));
+    await assertSucceeds(getDocs(collection(db('carer'), 'homes/home/cameras')));
+    await assertFails(getDoc(at('outsider', path)));
+    await assertFails(setDoc(at('carer', path), camera));
+    await assertFails(setDoc(at('hub', path), { ...camera, source: 'rtsp://secret@camera' }));
+    await assertFails(setDoc(at('hub', path), { ...camera, hubUrl: 'http://user:secret@hub.local:1984' }));
+    await assertFails(setDoc(at('hub', path), { ...camera, hubUrl: 'https://public.example' }));
+    await assertSucceeds(setDoc(at('owner', path), { ...camera, hubUrl: 'http://192.168.0.20:1984' }));
+    await assertSucceeds(setDoc(at('hub', 'homes/home/cameraStatus/hall'), {
+      state: 'online', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(at('carer', 'homes/home/cameraStatus/hall'), {
+      state: 'offline', updatedAt: serverTimestamp(),
+    }));
+  });
+  it('limits remote camera signaling to the selected peers and the live home policy', async () => {
+    const path = 'homes/home/cameraViews/test';
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), path), {
+        viewerUid: 'carer', hubUid: 'hub', hubId: 'hub-test', cameraId: 'hall',
+        expiresAt: Timestamp.fromMillis(Date.now() + 120_000), closed: false,
+      });
+      await updateDoc(doc(ctx.firestore(), 'homes/home'), { 'settings.strictLocal': false });
+    });
+    const access = 'homes/home/cameraAccess/settings';
+    await assertFails(setDoc(at('carer', access), { remoteEnabled: true }));
+    await assertSucceeds(setDoc(at('owner', access), { remoteEnabled: true }));
+    await assertSucceeds(setDoc(at('hub', 'homes/home/cameras/hall'), {
+      name: 'Hall', stream: 'hall', hubUrl: 'http://hub.local:1984',
+    }));
+    const status = {
+      hubId: 'hub-test', hubUid: 'hub', state: 'monitoring', camera: 'ok',
+      ai: { text: 'ready', image: 'ready' }, fps: 10, version: 'test',
+      lastBeatAt: serverTimestamp(),
+    };
+    await assertFails(setDoc(at('owner', 'homes/home/hubStatus/current'), status));
+    await assertSucceeds(setDoc(at('hub', 'homes/home/hubStatus/current'), status));
+    await assertFails(getDoc(at('second', path)));
+    await assertSucceeds(getDocs(query(collection(db('hub'), 'homes/home/cameraViews'),
+      where('hubId', '==', 'hub-test'), where('hubUid', '==', 'hub'), where('closed', '==', false))));
+    await assertFails(updateDoc(at('hub', path), { offer: 'wrong-peer' }));
+    await assertSucceeds(updateDoc(at('carer', path), { offer: 'sdp-offer' }));
+    await assertFails(updateDoc(at('carer', path), { offer: 'replacement' }));
+    await assertFails(updateDoc(at('carer', path), { answer: 'wrong-peer' }));
+    await assertSucceeds(updateDoc(at('owner', access), { remoteEnabled: false }));
+    await assertFails(updateDoc(at('hub', path), { answer: 'disabled' }));
+    await assertSucceeds(updateDoc(at('owner', access), { remoteEnabled: true }));
+    await assertSucceeds(updateDoc(at('hub', path), { answer: 'sdp-answer' }));
+    await assertSucceeds(updateDoc(at('carer', path), { closed: true }));
   });
   it('keeps private user documents isolated',async()=>{
     await assertSucceeds(getDoc(at('owner','users/owner')));

@@ -7,16 +7,13 @@ import '../../models/timeline.dart';
 import '../../rules/local_rules_store.dart';
 import '../../rules/rule_compiler.dart';
 import '../theme.dart';
+import '../widgets/liquid_glass.dart';
 import '../widgets/shared_widgets.dart';
 
 enum AssistantMode { ask, rule }
 
 class _AskMessage {
-  const _AskMessage({
-    required this.isUser,
-    required this.text,
-    this.answer,
-  });
+  const _AskMessage({required this.isUser, required this.text, this.answer});
 
   final bool isUser;
   final String text;
@@ -91,24 +88,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
   static const List<(String, String)> _ruleStarters = [
     (
       '🌙 Doorway 10pm–6am',
-      'Alert me if someone enters the doorway between 10 pm and 6 am'
+      'Alert me if someone enters the doorway between 10 pm and 6 am',
     ),
     (
       '⏱️ Absence 2h daytime',
-      'Alert if nobody is seen in the living room for 2 hours between 8 am and 8 pm'
+      'Alert if nobody is seen in the living room for 2 hours between 8 am and 8 pm',
     ),
     (
       '📦 Holding a box',
-      'Alert when someone enters the doorway holding a cardboard box'
+      'Alert when someone enters the doorway holding a cardboard box',
     ),
-    (
-      '❓ Vague "at night"',
-      'Alert when someone enters the kitchen at night'
-    ),
-    (
-      '🚫 Guardrail test',
-      'Alert me if Mum did not take her pills'
-    ),
+    ('❓ Vague "at night"', 'Alert when someone enters the kitchen at night'),
+    ('🚫 Guardrail test', 'Alert me if Mum did not take her pills'),
   ];
 
   List<String> get _zones => zoneNamesFromHome(widget.home);
@@ -194,11 +185,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     setState(() {
       _busy = false;
       _askMessages.add(
-        _AskMessage(
-          isUser: false,
-          text: ans.answer,
-          answer: ans,
-        ),
+        _AskMessage(isUser: false, text: ans.answer, answer: ans),
       );
     });
     _scrollToBottom();
@@ -210,7 +197,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (joined.contains('night') ||
         joined.contains('time') ||
         joined.contains('hour')) {
-      replies.addAll(const ['Between 22:00 and 06:00', 'Between 21:00 and 07:00']);
+      replies.addAll(const [
+        'Between 22:00 and 06:00',
+        'Between 21:00 and 07:00',
+      ]);
     }
     if (joined.contains('zone')) {
       for (final z in _zones.take(3)) {
@@ -224,7 +214,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _sendRule(String text) async {
-    final isClarification = _activeDraft != null &&
+    final isClarification =
+        _activeDraft != null &&
         !_activeDraft!.canActivate &&
         _activeDraft!.unsupported.isEmpty &&
         _rootRuleText != null;
@@ -319,13 +310,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget build(BuildContext context) {
     final mode = widget.modeNotifier.value;
     final isAsk = mode == AssistantMode.ask;
-    final bottomPad = MediaQuery.of(context).padding.bottom + 82;
+    final topPad = MediaQuery.of(context).padding.top;
+    final bottomPad = MediaQuery.of(context).padding.bottom + 4;
 
     return Column(
       children: [
         // Top Segmented Switcher + Offline proof chip
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: EdgeInsets.fromLTRB(16, 4 + topPad, 16, 8),
           child: Row(
             children: [
               Expanded(
@@ -378,20 +370,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
         ),
 
         // Chat Stream
-        Expanded(
-          child: isAsk ? _buildAskList() : _buildRuleList(),
-        ),
+        Expanded(child: isAsk ? _buildAskList() : _buildRuleList()),
 
-        // Bottom Input Bar (sits cleanly above the floating dock)
-        Container(
+        // Floating composer: a real Liquid Glass control above the tab bar.
+        GlassContainer(
           margin: EdgeInsets.fromLTRB(14, 6, 14, bottomPad),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: LookoutTheme.cardBg,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: LookoutTheme.border),
-            boxShadow: LookoutTheme.softShadow,
-          ),
+          shape: const LiquidRoundedSuperellipse(borderRadius: 26),
+          useOwnLayer: true,
           child: Row(
             children: [
               Expanded(
@@ -472,10 +458,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
           return const _ThinkingBubble(label: 'Answering on this phone...');
         }
         final msg = _askMessages[index];
-        return _AskBubble(
-          message: msg,
-          onTapTime: widget.onJumpToTime,
-        );
+        return _AskBubble(message: msg, onTapTime: widget.onJumpToTime);
       },
     );
   }
@@ -507,7 +490,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
           );
         }
         if (_busy && index == _ruleMessages.length) {
-          return const _ThinkingBubble(label: 'Compiling rule on this phone...');
+          return const _ThinkingBubble(
+            label: 'Compiling rule on this phone...',
+          );
         }
         final msg = _ruleMessages[index];
         final isLatest = index == _ruleMessages.length - 1;
@@ -547,17 +532,13 @@ class _AskBubble extends StatelessWidget {
           const _BotAvatar(),
           const SizedBox(width: 8),
           Expanded(
-            child: Container(
+            child: SurfaceCard(
               padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: LookoutTheme.cardBg,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(6),
-                  topRight: Radius.circular(20),
-                  bottomLeft: Radius.circular(20),
-                  bottomRight: Radius.circular(20),
-                ),
-                border: Border.all(color: LookoutTheme.border),
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(6),
+                topRight: Radius.circular(20),
+                bottomLeft: Radius.circular(20),
+                bottomRight: Radius.circular(20),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -731,7 +712,9 @@ class _RuleBubble extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          compiled.canActivate ? 'Ready to save' : 'Needs detail',
+                          compiled.canActivate
+                              ? 'Ready to save'
+                              : 'Needs detail',
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -842,7 +825,9 @@ class _RuleBubble extends StatelessWidget {
                               ),
                               const SizedBox(width: 5),
                               Text(
-                                showJson ? 'Hide JSON schema' : 'View JSON schema',
+                                showJson
+                                    ? 'Hide JSON schema'
+                                    : 'View JSON schema',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -863,8 +848,9 @@ class _RuleBubble extends StatelessWidget {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: SelectableText(
-                            const JsonEncoder.withIndent('  ')
-                                .convert(compiled.toSchemaJson()),
+                            const JsonEncoder.withIndent(
+                              '  ',
+                            ).convert(compiled.toSchemaJson()),
                             style: const TextStyle(
                               fontFamily: 'Courier',
                               fontSize: 11,
@@ -878,8 +864,10 @@ class _RuleBubble extends StatelessWidget {
                           width: double.infinity,
                           child: FilledButton.icon(
                             onPressed: () => onSaveDraft(compiled),
-                            icon: const Icon(Icons.bookmark_add_outlined,
-                                size: 18),
+                            icon: const Icon(
+                              Icons.bookmark_add_outlined,
+                              size: 18,
+                            ),
                             label: const Text('Save Rule Draft'),
                           ),
                         ),

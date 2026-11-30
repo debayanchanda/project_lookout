@@ -190,6 +190,22 @@ export interface FormattedAlertCopy {
   html: string;
 }
 
+function normalizeLocation(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+function contextWithCamera(alert: AlertDoc): string {
+  const cameraName = alert.cameraName?.trim();
+  if (!cameraName) return alert.contextLine;
+
+  const location = normalizeLocation(cameraName);
+  const namesCamera = (text: string) => ` ${normalizeLocation(text)} `.includes(` ${location} `);
+  if (location && (namesCamera(alert.title) || namesCamera(alert.contextLine))) {
+    return alert.contextLine;
+  }
+  return `Camera: ${cameraName} · ${alert.contextLine}`;
+}
+
 export function formatAlertMessages(params: {
   homeId: string;
   alertId: string;
@@ -243,8 +259,9 @@ export function formatAlertMessages(params: {
     prefix = 'No one has acknowledged after 60 minutes';
   }
 
+  const contextLine = contextWithCamera(alert);
   const pushTitle = prefix ? `${prefix}: ${alert.title}` : alert.title;
-  const pushBody = `${homeTime} · ${alert.contextLine}${lateNote}`;
+  const pushBody = `${homeTime} · ${contextLine}${lateNote}`;
   const subject = prefix
     ? `[${home.name}] ${prefix} — ${alert.title}`
     : `[${home.name}] ${alert.title}`;
@@ -252,7 +269,7 @@ export function formatAlertMessages(params: {
   const textLines = [
     `${home.name} · ${homeTime} home time${lateNote}`,
     prefix ? `${prefix}: ${alert.title}` : alert.title,
-    alert.contextLine,
+    contextLine,
   ];
   if (decisionLine) {
     textLines.push(`How it was decided: ${decisionLine}`);
@@ -263,7 +280,7 @@ export function formatAlertMessages(params: {
   const htmlLines = [
     `<p style="color:#475569;font-size:14px;">${escapeHtml(home.name)} &middot; ${escapeHtml(homeTime)} home time${escapeHtml(lateNote)}</p>`,
     `<h2 style="margin:8px 0;font-size:18px;">${escapeHtml(prefix ? `${prefix}: ${alert.title}` : alert.title)}</h2>`,
-    `<p style="font-size:15px;">${escapeHtml(alert.contextLine)}</p>`,
+    `<p style="font-size:15px;">${escapeHtml(contextLine)}</p>`,
   ];
   if (decisionLine) {
     htmlLines.push(
@@ -310,6 +327,8 @@ export function buildFcmMessage(params: {
     kind,
     homeId,
     alertId,
+    cameraId: alert.cameraId,
+    cameraName: alert.cameraName,
     type: alert.type,
     severity: alert.severity,
     status: effectiveStatus,

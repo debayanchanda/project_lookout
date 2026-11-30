@@ -242,12 +242,20 @@ export const sendTestAlert = onCall<SendTestAlertInput>(
                 severity: 'info',
               },
               android: {
-                priority: 'normal',
-                notification: { channelId: 'info' },
+                priority: 'high',
+                notification: {
+                  channelId: 'urgent_alerts',
+                  sound: 'default',
+                },
               },
               apns: {
-                headers: { 'apns-push-type': 'alert', 'apns-priority': '5' },
-                payload: { aps: { 'interruption-level': 'passive' } },
+                headers: { 'apns-push-type': 'alert', 'apns-priority': '10' },
+                payload: {
+                  aps: {
+                    'interruption-level': 'active',
+                    sound: 'default',
+                  },
+                },
               },
             });
             return res.successCount;

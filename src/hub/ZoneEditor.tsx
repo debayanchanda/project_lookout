@@ -17,6 +17,7 @@ import type { Zone, ZoneType } from '@contract/types';
 import { LOCAL_DEMO_UID } from '@/data/auth';
 import { firebaseConfigured } from '@/data/firebase';
 import { timestampToMs, firestoreRepos } from '@/data/repos';
+import { replaceCameraZones } from '@/hub/cameraZones';
 import { Toast, ZoneOverlay } from '@/ui';
 import { LookoutMark } from '@/ui/LookoutBrand';
 
@@ -98,7 +99,14 @@ export function ZoneEditor({
 }: ZoneEditorProps = {}) {
   const navigate = useNavigate();
   const location = useLocation();
-  const locState = (location.state as { homeId?: string; zones?: Zone[]; snapshotUrl?: string } | null) ?? null;
+  const locState = (location.state as {
+    homeId?: string;
+    zones?: Zone[];
+    allZones?: Zone[];
+    snapshotUrl?: string;
+    camera?: { id: string; name: string; primaryCameraId: string };
+  } | null) ?? null;
+  const camera = locState?.camera;
 
   const homeId = homeIdProp ?? locState?.homeId ?? readActiveHubHomeId();
 
@@ -120,6 +128,7 @@ export function ZoneEditor({
   const [outlineZone, setOutlineZone] = useState<Zone | null>(null);
   const [editName, setEditName] = useState('');
   const [editType, setEditType] = useState<ZoneType>('normal');
+  const [editOverlap, setEditOverlap] = useState('');
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
@@ -200,14 +209,25 @@ export function ZoneEditor({
     setEditingZoneId(z.id);
     setEditName(z.name);
     setEditType(z.type);
+    setEditOverlap(z.overlapGroup ?? '');
     setActiveZoneId(z.id);
   };
 
   const saveRename = (id: string) => {
     const trimmed = editName.trim();
     if (!trimmed) return;
+    const overlapGroup = editOverlap.trim();
+    if (overlapGroup && !/^[A-Za-z0-9_-]{1,64}$/.test(overlapGroup)) {
+      setStatusMessage('Shared alert areas can use letters, numbers, underscores, and hyphens.');
+      return;
+    }
     setZones((prev) =>
-      prev.map((z) => (z.id === id ? { ...z, name: trimmed, type: editType } : z)),
+      prev.map((z) => {
+        if (z.id !== id) return z;
+        const { overlapGroup: previousGroup, ...zone } = z;
+        const group = camera ? overlapGroup : previousGroup;
+        return { ...zone, name: trimmed, type: editType, ...(group ? { overlapGroup: group } : {}) };
+      }),
     );
     setEditingZoneId(null);
   };
@@ -222,13 +242,25 @@ export function ZoneEditor({
     setSaving(true);
     setStatusMessage(null);
     try {
-      writeLocalZones(homeId, zones);
+      const cloudHome = firebaseConfigured && homeId !== 'demo-local-home';
+      const savedHome = camera && cloudHome
+        ? await firestoreRepos.homes.get(homeId).catch(() => null)
+        : null;
+      const savedZones = camera
+        ? replaceCameraZones(
+          savedHome?.zones ?? locState?.allZones ?? readLocalZones(homeId) ?? [],
+          camera.id,
+          camera.primaryCameraId,
+          zones,
+        )
+        : zones;
+      writeLocalZones(homeId, savedZones);
       if (onSave) {
-        await onSave(zones);
+        await onSave(savedZones);
       } else {
-        if (firebaseConfigured && homeId && homeId !== 'demo-local-home') {
+        if (cloudHome) {
           try {
-            await firestoreRepos.homes.updateZones(homeId, zones);
+            await firestoreRepos.homes.updateZones(homeId, savedZones);
           } catch {
             // Keep local copy even if offline or demo permissions restrict writes
           }
@@ -260,7 +292,7 @@ export function ZoneEditor({
           <div>
             <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
               {!embedded && <LookoutMark size={26} />}
-              Room zone editor
+              {camera ? `Room zones · ${camera.name}` : 'Room zone editor'}
             </h1>
             <p className="mt-1 text-sm text-[#525D70]">
               Click corners on the camera snapshot to outline a zone, then double-click or press{' '}
@@ -489,6 +521,22 @@ export function ZoneEditor({
                               </option>
                             ))}
                           </select>
+                          {camera && (
+                            <label className="block space-y-1 text-xs font-semibold">
+                              <span>Shared alert area (optional)</span>
+                              <input
+                                aria-describedby={`overlap-help-${zone.id}`}
+                                className="min-h-[44px] w-full rounded-xl border border-[#E5E1D8] bg-white px-3 text-sm"
+                                value={editOverlap}
+                                onChange={(event) => setEditOverlap(event.target.value)}
+                                maxLength={64}
+                                placeholder="hallway-door"
+                              />
+                              <span id={`overlap-help-${zone.id}`} className="block font-normal text-[#525D70]">
+                                Use the same label on cameras that see this exact area.
+                              </span>
+                            </label>
+                          )}
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"

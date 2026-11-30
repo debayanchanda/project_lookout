@@ -154,17 +154,42 @@ npm run seed -- --home dev --uid <your-uid> --dry-run
 ```
 
 ### 6. Connecting an Existing IP Camera (go2rtc)
-Lookout reads your camera's local RTSP stream through **`go2rtc`** running on the Hub computer (`http://localhost:1984`) so your camera keeps recording to its own SD card and zero video ever leaves your LAN:
+Lookout reads your camera's local RTSP stream through **`go2rtc`** on the Hub computer (`http://localhost:1984`). The camera can keep recording to its own SD card, and local viewing keeps the video on the LAN.
 1. Edit [`docs/go2rtc.yaml`](docs/go2rtc.yaml) with your camera's local RTSP sub-stream credentials.
 2. Run `go2rtc -config docs/go2rtc.yaml`.
 3. On `/hub`, choose **Tapo / CCTV (go2rtc URL)** and enter `http://localhost:1984/api/webrtc?src=living_room`.
+
+For a multi-camera home, give each go2rtc stream a distinct name. In the Hub's
+camera setup, add each stream with a room label and the Hub's LAN origin
+(for example, `http://lookout-hub.local:1984`). Use a working `.local` hostname
+or a reserved LAN IP. The Hub tests the feeds and shares their labels and
+WebRTC endpoints with paired phones. On iOS or Android, open **Live cameras**
+and select a room. Configure zones per camera on the Hub; use the same **Shared
+alert area** label only for zones that cover the same physical space.
+
+Owners can enable **Remote live camera access** in the web portal's Privacy
+settings. The browser Hub must be running and monitoring the requested camera.
+For cellular and restrictive networks, configure a reachable TURN relay before
+deploying Functions:
+- **Cloudflare Calls TURN (recommended):** Set `ENABLE_REMOTE_CAMERA_TURN=true`
+  and `CLOUDFLARE_TURN_KEY_ID` in `functions/.env.project-lookout-11c52`, and
+  provision `CLOUDFLARE_TURN_API_TOKEN` in Firebase Secret Manager.
+- **Self-hosted coturn:** Set `ENABLE_REMOTE_CAMERA_TURN=true` and
+  `REMOTE_CAMERA_TURN_URLS` to the relay URLs, and provision
+  `REMOTE_CAMERA_TURN_SECRET` in Firebase Secret Manager with the relay's shared
+  secret.
+
+Deploy the updated Firestore rules, indexes, and callable Functions.
+The `cameraViews.expiresAt` TTL policy cleans up expired signaling documents.
+Media sessions enforce expiry independently of TTL. Keep go2rtc's HTTP API
+and camera RTSP ports on the LAN.
 
 ### 7. Deploy to Firebase
 ```bash
 npm run build
 npx firebase-tools@15.37.0 deploy --only hosting,firestore,storage,remoteconfig --project project-lookout-11c52
-# Deploy the initial push-only backend:
-npx firebase-tools@15.37.0 deploy --only functions:createHome,functions:createDemoHome,functions:createPairingCode,functions:claimPairingCode,functions:applyPrivacyMode,functions:uploadAlertImage,functions:onAlertWrite,functions:escalationTick,functions:hubWatchdog,functions:sendTestAlert,functions:removeMember,functions:deleteHome,functions:cleanupDemoHomes,functions:reserveAiBudget,functions:onNoteWrite --project project-lookout-11c52
+# Deploy the active push-only + remote-camera backend:
+npx firebase-tools@15.37.0 deploy --only functions:createHome,functions:createDemoHome,functions:createPairingCode,functions:claimPairingCode,functions:applyPrivacyMode,functions:uploadAlertImage,functions:onAlertWrite,functions:escalationTick,functions:hubWatchdog,functions:sendTestAlert,functions:removeMember,functions:deleteHome,functions:cleanupDemoHomes,functions:reserveAiBudget,functions:onNoteWrite,functions:openRemoteCameraView,functions:getRemoteCameraIce --project project-lookout-11c52
 ```
 
 ### First live version (2026-11-29)

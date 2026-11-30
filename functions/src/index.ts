@@ -24,3 +24,4 @@ export { reserveAiBudget } from './aiBudget';
 export { onNoteWrite } from './onNoteWrite';
 
 export { managePeople } from './people';
+export { openRemoteCameraView, getRemoteCameraIce } from './remoteCamera';

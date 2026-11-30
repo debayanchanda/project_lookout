@@ -4,6 +4,7 @@ import '../../models/timeline.dart';
 import '../../rules/local_rules_store.dart';
 import '../../rules/rule_compiler.dart';
 import '../theme.dart';
+import '../widgets/liquid_glass.dart';
 import '../widgets/shared_widgets.dart';
 import 'rule_composer_screen.dart';
 
@@ -67,7 +68,12 @@ class RulesScreen extends StatelessWidget {
         final totalCustom = syncedRules.length + drafts.length;
 
         return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            8 + MediaQuery.paddingOf(context).top,
+            16,
+            16 + MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             // Hero Summary Card
             Container(
@@ -85,8 +91,10 @@ class RulesScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(999),
@@ -94,8 +102,11 @@ class RulesScreen extends StatelessWidget {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.shield_outlined,
-                            size: 13, color: Colors.white),
+                        Icon(
+                          Icons.shield_outlined,
+                          size: 13,
+                          color: Colors.white,
+                        ),
                         SizedBox(width: 6),
                         Text(
                           'Privacy-first · Zone & movement rules only',
@@ -142,16 +153,15 @@ class RulesScreen extends StatelessWidget {
                     OutlinedButton.icon(
                       onPressed: onEditZonesTap,
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white.withValues(alpha: 0.14),
                         foregroundColor: Colors.white,
                         side: BorderSide(
                           color: Colors.white.withValues(alpha: 0.35),
                         ),
                         minimumSize: const Size(double.infinity, 44),
                       ),
-                      icon: const Icon(Icons.grid_view_rounded, size: 17),
-                      label: Text(
-                        'Edit Room Zones (${home?.zones.length ?? 0})',
-                      ),
+                      icon: const Icon(Icons.videocam_outlined, size: 18),
+                      label: Text('Room Zones (${home?.zones.length ?? 0})'),
                     ),
                   ],
                 ],
@@ -170,7 +180,8 @@ class RulesScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            const Card(
+            const SurfaceCard(
+              padding: EdgeInsets.zero,
               child: Column(
                 children: [
                   _BuiltInRuleTile(
@@ -222,141 +233,142 @@ class RulesScreen extends StatelessWidget {
             const SizedBox(height: 6),
 
             if (drafts.isEmpty && syncedRules.isEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.chat_outlined,
-                        size: 30,
-                        color: LookoutTheme.primary,
+              const SurfaceCard(
+                padding: EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.chat_outlined,
+                      size: 30,
+                      color: LookoutTheme.primary,
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      'No custom rules yet',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'No custom rules yet',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Chat with Lookout in plain English to create doorway, room, or absence alerts.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: LookoutTheme.muted,
+                        height: 1.4,
                       ),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Chat with Lookout in plain English to create doorway, room, or absence alerts.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: LookoutTheme.muted,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               )
             else ...[
               for (final r in drafts)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  r.compiled.humanSummary,
-                                  style: TextStyle(
-                                    fontSize: 15.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: r.active
-                                        ? LookoutTheme.ink
-                                        : LookoutTheme.muted,
-                                  ),
+                  child: SurfaceCard(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                r.compiled.humanSummary,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: r.active
+                                      ? LookoutTheme.ink
+                                      : LookoutTheme.muted,
                                 ),
                               ),
-                              Switch.adaptive(
-                                value: r.active,
-                                onChanged: (v) =>
-                                    localRulesStore.toggleRule(r.id, v),
+                            ),
+                            Switch.adaptive(
+                              value: r.active,
+                              onChanged: (v) =>
+                                  localRulesStore.toggleRule(r.id, v),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (r.compiled.clauses.isNotEmpty) ...[
+                              _SmallTag(
+                                icon: Icons.sensors_rounded,
+                                text:
+                                    r.compiled.clauses.first.eventDisplayLabel,
                               ),
+                              _SmallTag(
+                                icon: Icons.place_outlined,
+                                text:
+                                    r.compiled.clauses.first.zoneName ??
+                                    'Any zone',
+                              ),
+                              _SmallTag(
+                                icon: Icons.schedule_rounded,
+                                text: r
+                                    .compiled
+                                    .clauses
+                                    .first
+                                    .schedule
+                                    .displayLabel,
+                              ),
+                              for (final q
+                                  in r.compiled.clauses.first.qualifiers)
+                                _SmallTag(icon: Icons.tune_rounded, text: q),
                             ],
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              if (r.compiled.clauses.isNotEmpty) ...[
-                                _SmallTag(
-                                  icon: Icons.sensors_rounded,
-                                  text: r
-                                      .compiled.clauses.first.eventDisplayLabel,
-                                ),
-                                _SmallTag(
-                                  icon: Icons.place_outlined,
-                                  text: r.compiled.clauses.first.zoneName ??
-                                      'Any zone',
-                                ),
-                                _SmallTag(
-                                  icon: Icons.schedule_rounded,
-                                  text: r.compiled.clauses.first.schedule
-                                      .displayLabel,
-                                ),
-                                for (final q
-                                    in r.compiled.clauses.first.qualifiers)
-                                  _SmallTag(icon: Icons.tune_rounded, text: q),
-                              ],
-                              RouteBadge(
-                                source: r.compiled.source,
-                                labelOverride: r.compiled.source == 'on_device'
-                                    ? 'On-device'
-                                    : 'Cloud',
-                                latencyMs: r.compiled.latencyMs,
+                            RouteBadge(
+                              source: r.compiled.source,
+                              labelOverride: r.compiled.source == 'on_device'
+                                  ? 'On-device'
+                                  : 'Cloud',
+                              latencyMs: r.compiled.latencyMs,
+                            ),
+                            if (r.urgent)
+                              const _SmallTag(
+                                icon: Icons.priority_high_rounded,
+                                text: 'Urgent',
                               ),
-                              if (r.urgent)
-                                const _SmallTag(
-                                  icon: Icons.priority_high_rounded,
-                                  text: 'Urgent',
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Saved on this phone · Draft (not yet sent to Hub)',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: LookoutTheme.muted,
-                                  ),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Delete rule draft',
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 20,
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Saved on this phone · Draft (not yet sent to Hub)',
+                                style: TextStyle(
+                                  fontSize: 12,
                                   color: LookoutTheme.muted,
                                 ),
-                                onPressed: () =>
-                                    localRulesStore.deleteRule(r.id),
                               ),
-                            ],
-                          ),
-                        ],
-                      ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete rule draft',
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                                color: LookoutTheme.muted,
+                              ),
+                              onPressed: () => localRulesStore.deleteRule(r.id),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
               for (final synced in syncedRules)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
+                  child: SurfaceCard(
+                    padding: EdgeInsets.zero,
                     child: ListTile(
                       title: Text(
                         synced.humanSummary,
@@ -385,9 +397,28 @@ class RulesScreen extends StatelessWidget {
     );
 
     if (standalonePreview) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Watching')),
-        body: body,
+      final mq = MediaQuery.of(context);
+      return GlassScaffold(
+        background: const LookoutGlassBackground(),
+        statusBarStyle: GlassStatusBarStyle.auto,
+        appBar: GlassAppBar(
+          title: const Text('Watching'),
+          leading: GlassIconButton(
+            size: 38,
+            semanticLabel: 'Back',
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+          ),
+        ),
+        body: Material(
+          type: MaterialType.transparency,
+          child: MediaQuery(
+            data: mq.copyWith(
+              padding: mq.padding.copyWith(top: mq.padding.top + 44),
+            ),
+            child: body,
+          ),
+        ),
       );
     }
     return body;

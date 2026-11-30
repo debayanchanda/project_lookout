@@ -14,6 +14,7 @@ import type { InferenceRoute } from '@contract/types';
 import type { DetectorEvent, Policy, RuleClause, RuleDoc } from '@/types/app';
 import type { GrabbedFrame } from '@/vision/frameGrab';
 import { inSchedule } from './schedule';
+import { detectDisallowedVisualQuestion } from './validate';
 
 export const VISUAL_CHECK_INTERVAL_MS = 60_000;
 const CONFIRM_ANSWERS = 2;
@@ -75,7 +76,10 @@ export class VisualCheckScheduler {
     for (const rule of rules) {
       if (rule.state !== 'active') continue;
       for (const c of rule.compiled?.clauses ?? []) {
-        if (c.event_type === 'visual_check' && c.visual_question?.trim() && inSchedule(c.schedule, epochMs, tz)) clauses.push(c);
+        // Re-check stored questions: rules can be written by any client, not only the validator.
+        const q = c.visual_question?.trim() ?? '';
+        if (c.event_type === 'visual_check' && q && q.length <= 120 && !detectDisallowedVisualQuestion(q) &&
+            inSchedule(c.schedule, epochMs, tz)) clauses.push(c);
       }
     }
     // De-duplicate identical questions across rules: one model call serves them all.

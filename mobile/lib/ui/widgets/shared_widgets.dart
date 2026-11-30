@@ -3,6 +3,7 @@ import '../../ai/time_parse.dart';
 import '../../config/constants.dart';
 import '../../models/home.dart';
 import '../theme.dart';
+import 'liquid_glass.dart';
 
 class StatusPill extends StatelessWidget {
   const StatusPill({
@@ -37,33 +38,33 @@ class StatusPill extends StatelessWidget {
       final state = hubStatus?.effectiveState(now) ?? 'offline';
       badge = switch (state) {
         'monitoring' => _Badge(
-            icon: Icons.shield_outlined,
-            label: 'Monitoring',
-            fg: LookoutTheme.ok,
-            bg: LookoutTheme.okBg,
-            showChevron: onTap != null,
-          ),
+          icon: Icons.shield_outlined,
+          label: 'Monitoring',
+          fg: LookoutTheme.ok,
+          bg: LookoutTheme.okBg,
+          showChevron: onTap != null,
+        ),
         'limited' => _Badge(
-            icon: Icons.warning_amber_rounded,
-            label: 'Limited',
-            fg: LookoutTheme.warning,
-            bg: LookoutTheme.warningBg,
-            showChevron: onTap != null,
-          ),
+          icon: Icons.warning_amber_rounded,
+          label: 'Limited',
+          fg: LookoutTheme.warning,
+          bg: LookoutTheme.warningBg,
+          showChevron: onTap != null,
+        ),
         'privacy' => _Badge(
-            icon: Icons.visibility_off_outlined,
-            label: 'Privacy',
-            fg: LookoutTheme.info,
-            bg: LookoutTheme.infoBg,
-            showChevron: onTap != null,
-          ),
+          icon: Icons.visibility_off_outlined,
+          label: 'Privacy',
+          fg: LookoutTheme.info,
+          bg: LookoutTheme.infoBg,
+          showChevron: onTap != null,
+        ),
         _ => _Badge(
-            icon: Icons.cloud_off_outlined,
-            label: 'Hub offline',
-            fg: LookoutTheme.urgent,
-            bg: LookoutTheme.urgentBg,
-            showChevron: onTap != null,
-          ),
+          icon: Icons.cloud_off_outlined,
+          label: 'Hub offline',
+          fg: LookoutTheme.urgent,
+          bg: LookoutTheme.urgentBg,
+          showChevron: onTap != null,
+        ),
       };
     }
 
@@ -95,29 +96,29 @@ class RouteBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final (icon, defaultLabel, fg, bg) = switch (source) {
       'on_device' => (
-          Icons.memory_rounded,
-          'On-device AI',
-          LookoutTheme.ok,
-          LookoutTheme.okBg,
-        ),
+        Icons.memory_rounded,
+        'On-device AI',
+        LookoutTheme.ok,
+        LookoutTheme.okBg,
+      ),
       'in_cloud' => (
-          Icons.cloud_outlined,
-          'Cloud · Gemini',
-          LookoutTheme.info,
-          LookoutTheme.infoBg,
-        ),
+        Icons.cloud_outlined,
+        'Cloud · Gemini',
+        LookoutTheme.info,
+        LookoutTheme.infoBg,
+      ),
       'blocked' => (
-          Icons.block_rounded,
-          'Blocked / Unavailable',
-          LookoutTheme.urgent,
-          LookoutTheme.urgentBg,
-        ),
+        Icons.block_rounded,
+        'Blocked / Unavailable',
+        LookoutTheme.urgent,
+        LookoutTheme.urgentBg,
+      ),
       _ => (
-          Icons.directions_walk_rounded,
-          'Movement only',
-          LookoutTheme.muted,
-          const Color(0xFFF4F4F5),
-        ),
+        Icons.directions_walk_rounded,
+        'Movement only',
+        LookoutTheme.muted,
+        const Color(0xFFF4F4F5),
+      ),
     };
 
     final base = labelOverride ?? defaultLabel;
@@ -125,12 +126,7 @@ class RouteBadge extends StatelessWidget {
         ? ' · ${(latencyMs! / 1000).toStringAsFixed(1)} s'
         : '';
 
-    return _Badge(
-      icon: icon,
-      label: '$base$timing',
-      fg: fg,
-      bg: bg,
-    );
+    return _Badge(icon: icon, label: '$base$timing', fg: fg, bg: bg);
   }
 }
 
@@ -209,19 +205,18 @@ class DisclaimerFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
+    return SurfaceCard(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF4F4F5),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: LookoutTheme.border),
-      ),
+      borderRadius: BorderRadius.circular(14),
+      baseColor: LookoutTheme.subtleFill,
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.health_and_safety_outlined,
-              size: 18, color: LookoutTheme.muted),
+          Icon(
+            Icons.health_and_safety_outlined,
+            size: 18,
+            color: LookoutTheme.muted,
+          ),
           SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -253,35 +248,33 @@ class EmptyStateCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 36, color: LookoutTheme.primary),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: LookoutTheme.ink,
-              ),
+    return SurfaceCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 36, color: LookoutTheme.primary),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: LookoutTheme.ink,
             ),
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 14,
-                color: LookoutTheme.muted,
-                height: 1.4,
-              ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14,
+              color: LookoutTheme.muted,
+              height: 1.4,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
