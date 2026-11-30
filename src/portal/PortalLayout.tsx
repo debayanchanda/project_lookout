@@ -80,25 +80,22 @@ function PortalShell({ children }: { children?: ReactNode }) {
     <div className="min-h-dvh bg-[#F8F7F4] text-[#171C26] lg:flex">
       {incident && <IncidentNotice key={incident.id} title={incident.title} detail={incident.detail} onDismiss={()=>setIncident(null)} onOpen={()=>{navigate(base+"/alerts/"+incident.id);setIncident(null);}}/>}
       {/* Desktop Left Sidebar (>=1024px) */}
-      <aside className="hidden lg:flex lg:w-56 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#E5E1D8] lg:bg-white lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto">
-        <div className="flex h-16 items-center gap-2.5 border-b border-[#E5E1D8] px-5">
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-[#E5E1D8] lg:bg-white">
+        <div className="flex h-16 items-center gap-2.5 border-b border-[#E5E1D8]/80 px-5">
           <Link
             to="/"
-            className="inline-flex items-center gap-2.5 text-[#171C26] hover:opacity-90"
+            className="inline-flex items-center gap-2.5 text-[#171C26] hover:opacity-85"
           >
-            <LookoutMark tiled size={36} />
+            <LookoutMark tiled size={32} />
             <LookoutWordmark width={82} />
           </Link>
         </div>
 
-        <div className="border-b border-[#E5E1D8] px-5 py-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#525D70]">
-            Home
-          </p>
-          <p className="mt-0.5 truncate text-sm font-semibold text-[#171C26]">
+        <div className="border-b border-[#E5E1D8]/80 px-5 py-4">
+          <p className="truncate text-sm font-bold tracking-tight text-[#171C26]">
             {home?.name ?? (loading ? 'Loading home…' : 'Caregiver Portal')}
           </p>
-          <p className="mt-0.5 text-xs text-[#525D70]">{tz}</p>
+          <p className="mt-0.5 font-mono text-[11px] text-[#525D70]">{tz}</p>
         </div>
 
         <nav
@@ -111,10 +108,10 @@ function PortalShell({ children }: { children?: ReactNode }) {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex min-h-[44px] items-center justify-between gap-2 rounded-xl px-3.5 text-sm font-medium transition-colors ${
+                `flex min-h-[42px] items-center justify-between gap-2 rounded-full px-3.5 text-sm transition-colors ${
                   isActive
                     ? 'bg-[#E6F4F1] font-semibold text-[#0D5F59]'
-                    : 'text-[#525D70] hover:bg-[#F8F7F4] hover:text-[#171C26]'
+                    : 'font-medium text-[#525D70] hover:bg-[#F8F7F4] hover:text-[#171C26]'
                 }`
               }
             >
@@ -123,33 +120,33 @@ function PortalShell({ children }: { children?: ReactNode }) {
                 <span>{label}</span>
               </span>
               {typeof badge === 'number' && badge > 0 && (
-                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-semibold text-white">
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 font-mono text-[11px] font-semibold tabular-nums text-white">
                   {badge}
                 </span>
               )}
             </NavLink>
           ))}
 
-          <div className="my-4 border-t border-[#E5E1D8]" role="separator" />
+          <div className="my-4 border-t border-[#E5E1D8]/80" role="separator" />
 
           <Link
             to="/hub"
-            className="flex min-h-[44px] items-center gap-2.5 rounded-xl px-3.5 text-sm font-medium text-[#525D70] transition-colors hover:bg-[#F8F7F4] hover:text-[#171C26]"
+            className="flex min-h-[40px] items-center gap-2.5 rounded-full px-3.5 text-xs font-semibold text-[#525D70] hover:bg-[#F8F7F4] hover:text-[#171C26]"
           >
             <Monitor className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
             <span>Open Home Hub</span>
           </Link>
           <Link
             to="/demo"
-            className="flex min-h-[44px] items-center gap-2.5 rounded-xl px-3.5 text-sm font-medium text-[#525D70] transition-colors hover:bg-[#F8F7F4] hover:text-[#171C26]"
+            className="flex min-h-[40px] items-center gap-2.5 rounded-full px-3.5 text-xs font-semibold text-[#525D70] hover:bg-[#F8F7F4] hover:text-[#171C26]"
           >
             <Play className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
             <span>Run Guided Demo</span>
           </Link>
         </nav>
 
-        <div className="border-t border-[#E5E1D8] p-4">
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F7F4] px-3 py-2.5">
+        <div className="border-t border-[#E5E1D8]/80 p-3.5">
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-[#F8F7F4] px-3.5 py-2.5">
             <div className="min-w-0">
               <p className="truncate text-xs font-semibold text-[#171C26]">{displayName}</p>
               <p className="text-[11px] text-[#525D70]">
@@ -238,7 +235,7 @@ function PortalShell({ children }: { children?: ReactNode }) {
 
                 <Link
                   to={`${base}/alerts/${topUrgent.id}`}
-                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-white px-4 text-sm font-semibold text-rose-800 shadow-xs transition-colors hover:bg-rose-50"
+                  className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-sm font-semibold text-rose-800 shadow-xs hover:bg-rose-50"
                 >
                   <span>Open alert</span>
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -272,14 +269,14 @@ function PortalShell({ children }: { children?: ReactNode }) {
         aria-label="Portal tabs"
         className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(.5rem,env(safe-area-inset-bottom))] pt-2 lg:hidden"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-4 rounded-[1.75rem] border border-[#E5E1D8] bg-white p-1 shadow-sm floating-chrome">
+        <div className="mx-auto grid max-w-lg grid-cols-4 rounded-full border border-[#E5E1D8] bg-white p-1.5 shadow-[0_10px_28px_rgba(20,23,22,0.12)] floating-chrome">
           {mobileTabItems.map(({ to, label, Icon, end, badge }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `relative flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-3xl px-1 text-xs font-medium transition-colors ${
+                `relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11px] font-medium transition-colors ${
                   isActive
                     ? 'bg-[#E6F4F1] font-semibold text-[#0F766E]'
                     : 'text-[#525D70] hover:text-[#171C26]'

@@ -127,23 +127,23 @@ export function SignIn() {
   };
 
   return (
-    <div className="min-h-dvh bg-[#F8F7F4] text-[#171C26] flex flex-col px-4 py-5 sm:px-6 sm:py-8">
+    <div className="flex min-h-dvh flex-col bg-[#F8F7F4] px-4 py-6 text-[#171C26] sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-md">
         <Link
           to="/"
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-[#525D70] transition-colors hover:text-[#171C26]"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 text-sm font-medium text-[#525D70] hover:text-[#171C26]"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Back to Lookout</span>
         </Link>
       </div>
 
-      <main className="mx-auto my-6 w-full max-w-md sm:my-10">
-        <div className="rounded-2xl border border-[#E5E1D8] bg-white p-5 sm:p-8">
+      <main className="mx-auto my-auto w-full max-w-md py-6">
+        <div className="surface-card p-6 sm:p-8">
           {/* Brand header */}
           <div className="flex flex-col items-start">
-            <LookoutMark tiled size={44} />
-            <h1 className="mt-4 page-title text-[#171C26]">
+            <LookoutMark tiled size={42} />
+            <h1 className="mt-5 page-title text-[#171C26]">
               Sign in to Lookout
             </h1>
             <p className="page-intro text-[#525D70]">
@@ -165,13 +165,13 @@ export function SignIn() {
             </div>
           )}
 
-          {/* Primary Google Sign-In button */}
-          <div className="mt-6">
+          {/* Primary Google Sign-In CTA */}
+          <div className="mt-7">
             <button
               type="button"
               disabled={busy}
               onClick={() => void handleGoogleSignIn()}
-              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-60"
+              className="btn-primary min-h-[50px] w-full px-5 text-sm sm:text-base disabled:cursor-not-allowed disabled:opacity-60"
             >
               {busy ? (
                 <Loader2
@@ -186,16 +186,16 @@ export function SignIn() {
           </div>
 
           {/* Secondary exploration options */}
-          <div className="mt-7 border-t border-[#E5E1D8] pt-6">
-            <h2 className="section-title text-[#525D70]">
-              Explore without an account
-            </h2>
-            <div className="mt-2 divide-y divide-[#E5E1D8]">
+          <div className="mt-7 border-t border-[#E5E1D8] pt-5">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#525D70]">
+              Or explore first
+            </p>
+            <div className="mt-2 divide-y divide-[#E5E1D8]/70">
               <Link
                 to="/home/demo"
-                className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 px-1 py-2.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/50"
+                className="flex min-h-[46px] w-full items-center justify-between gap-2 py-2 text-sm font-medium text-[#171C26] hover:text-[#0F766E]"
               >
-                <span className="inline-flex items-center gap-2">
+                <span className="inline-flex items-center gap-2.5">
                   <LayoutDashboard
                     className="h-4 w-4 shrink-0 text-[#0F766E]"
                     aria-hidden="true"
@@ -207,47 +207,32 @@ export function SignIn() {
 
               <Link
                 to="/demo"
-                className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 px-1 py-2.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#F8F7F4]"
+                className="flex min-h-[46px] w-full items-center justify-between gap-2 py-2 text-sm font-medium text-[#171C26] hover:text-[#0F766E]"
               >
-                <span className="inline-flex items-center gap-2">
+                <span className="inline-flex items-center gap-2.5">
                   <Play className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
                   <span>Run Guided Demo</span>
                 </span>
                 <ArrowRight className="h-4 w-4 shrink-0 text-[#525D70]" aria-hidden="true" />
               </Link>
-            </div>
-          </div>
 
-          {/* Hub setup link */}
-          <div className="mt-5 border-t border-[#E5E1D8] pt-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <Monitor
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[#0F766E]"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="text-sm font-semibold text-[#171C26]">
-                    Setting up the home computer?
-                  </p>
-                  <p className="mt-0.5 text-xs text-[#525D70]">
-                    Pair with a 6-digit code.
-                  </p>
-                </div>
-              </div>
               <Link
                 to="/hub/pair"
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-[#E5E1D8] bg-white px-3.5 text-xs font-semibold text-[#0F766E] transition-colors hover:bg-[#E6F4F1]/60"
+                className="flex min-h-[46px] w-full items-center justify-between gap-2 py-2 text-sm font-medium text-[#171C26] hover:text-[#0F766E]"
               >
-                Pair Hub
+                <span className="inline-flex items-center gap-2.5">
+                  <Monitor className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
+                  <span>Pair a Home Hub computer</span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0 text-[#525D70]" aria-hidden="true" />
               </Link>
             </div>
           </div>
         </div>
       </main>
 
-      <footer className="mx-auto w-full max-w-md">
-        <Disclaimer />
+      <footer className="mx-auto w-full max-w-md pt-4">
+        <Disclaimer compact />
       </footer>
     </div>
   );

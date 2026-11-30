@@ -308,14 +308,14 @@ export function AckSheet({
                 type="button"
                 disabled={saving}
                 onClick={onClose}
-                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E5E1D8] bg-white px-4 text-sm font-semibold text-[#171C26] transition-colors hover:bg-[#F8F7F4]"
+                className="btn-secondary px-4 text-sm"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-60"
+                className="btn-primary px-5 text-sm disabled:opacity-60"
               >
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{saving ? 'Saving…' : 'Save'}</span>

@@ -252,13 +252,13 @@ export function TimelinePage() {
         <div
           role="group"
           aria-label="Choose day"
-          className="inline-flex items-center rounded-xl border border-[#E5E1D8] bg-white p-1 shadow-xs"
+          className="inline-flex items-center rounded-full border border-[#E5E1D8] bg-white p-1 shadow-xs"
         >
           <button
             type="button"
             onClick={() => setDayOffset((d) => d - 1)}
             aria-label="Previous day"
-            className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 text-sm font-semibold transition-colors ${
+            className={`inline-flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-sm font-semibold transition-colors ${
               dayOffset === -1
                 ? 'bg-[#E6F4F1] text-[#0D5F59]'
                 : 'text-[#171C26] hover:bg-[#F8F7F4]'
@@ -268,14 +268,14 @@ export function TimelinePage() {
             <span>{dayOffset === 0 ? 'Yesterday' : 'Earlier'}</span>
           </button>
 
-          <span className="h-5 w-px bg-[#E5E1D8]" aria-hidden="true" />
+          <span className="h-4 w-px bg-[#E5E1D8]" aria-hidden="true" />
 
           <button
             type="button"
             disabled={dayOffset >= 0}
             onClick={() => setDayOffset((d) => Math.min(0, d + 1))}
             aria-label="Next day"
-            className={`inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 text-sm font-semibold transition-colors disabled:opacity-60 ${
+            className={`inline-flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-sm font-semibold transition-colors disabled:opacity-60 ${
               dayOffset === 0
                 ? 'bg-[#E6F4F1] text-[#0D5F59]'
                 : 'text-[#171C26] hover:bg-[#F8F7F4]'

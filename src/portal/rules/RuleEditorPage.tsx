@@ -677,7 +677,7 @@ export function RuleEditorPage() {
         <button
           type="button"
           onClick={() => navigate(`/home/${routeHomeId}/rules`)}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E5E1D8] bg-white px-4 text-sm font-semibold text-[#171C26] transition-colors hover:bg-[#F8F7F4]"
+          className="inline-flex min-h-[44px] items-center justify-center rounded-full px-4 text-sm font-semibold text-[#525D70] hover:bg-[#F1EFE9] hover:text-[#171C26]"
         >
           Cancel
         </button>
@@ -686,7 +686,7 @@ export function RuleEditorPage() {
           type="button"
           disabled={saving || text.trim().length === 0}
           onClick={() => void handleSave(false)}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] px-4 text-sm font-semibold text-[#171C26] transition-colors hover:bg-[#F1EFE9] disabled:opacity-50"
+          className="btn-secondary px-4 text-sm disabled:opacity-50"
         >
           Save as draft
         </button>
@@ -695,7 +695,7 @@ export function RuleEditorPage() {
           type="button"
           disabled={!canActivate}
           onClick={() => void handleSave(true)}
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
+          className="btn-primary px-6 text-sm disabled:cursor-not-allowed disabled:opacity-50"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Activate</span>

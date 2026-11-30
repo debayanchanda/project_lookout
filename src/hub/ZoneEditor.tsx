@@ -325,7 +325,7 @@ export function ZoneEditor({
               type="button"
               onClick={handleCancel}
               disabled={saving}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E5E1D8] bg-white px-4 text-sm font-semibold text-[#171C26] transition-colors hover:bg-[#F1EFE9]"
+              className="btn-secondary px-4 text-sm"
             >
               Cancel
             </button>
@@ -333,7 +333,7 @@ export function ZoneEditor({
               type="button"
               disabled={saving}
               onClick={() => void handleSaveZones()}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-60"
+              className="btn-primary px-5 text-sm disabled:opacity-60"
             >
               <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{saving ? 'Saving…' : 'Save zones'}</span>
@@ -416,7 +416,7 @@ export function ZoneEditor({
                   type="button"
                   disabled={draftPoints.length < 3}
                   onClick={closeDraftPolygon}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+                  className="btn-primary px-4 text-xs sm:text-sm disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Pentagon className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Close polygon ({draftPoints.length} pts)</span>
@@ -426,7 +426,7 @@ export function ZoneEditor({
                   type="button"
                   disabled={draftPoints.length === 0}
                   onClick={() => setDraftPoints((prev) => prev.slice(0, -1))}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-white px-3.5 text-xs font-semibold text-[#171C26] hover:bg-[#F8F7F4] disabled:opacity-50 sm:text-sm"
+                  className="btn-secondary px-3.5 text-xs sm:text-sm disabled:opacity-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Undo point</span>
@@ -436,7 +436,7 @@ export function ZoneEditor({
                   type="button"
                   disabled={draftPoints.length === 0}
                   onClick={() => setDraftPoints([])}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-white px-3.5 text-xs font-semibold text-[#525D70] hover:bg-[#F8F7F4] disabled:opacity-50 sm:text-sm"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-[#525D70] hover:bg-[#F1EFE9] hover:text-[#171C26] disabled:opacity-50 sm:text-sm"
                 >
                   <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Clear draft</span>

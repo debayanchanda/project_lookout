@@ -39,12 +39,12 @@ export function ActivityFeed({ events, entries, notes = [], alerts = [], clipTim
     ...notes.map((note, i) => ({kind: 'note' as const, at: Math.max(note.detectedAt, note.untilAt || 0), id: `note-${note.id ?? `${note.trackId}-${note.detectedAt}-${i}`}`, note})),
     ...alerts.map(alert => ({kind: 'alert' as const, at: alert.detectedAt, id: `alert-${alert.id}`, alert})),
   ].sort((a,b) => b.at-a.at);
-  return <section aria-label="Live activity" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-    <div className="border-b border-slate-100 p-4"><h2 className="font-semibold">What’s happening</h2><p className="mt-1 text-sm text-slate-500">{tab==='timeline' ? 'Notes and alerts from this session. Newest first.' : 'Movement detection and AI processing. Newest first.'}</p></div>
-    <div role="tablist" aria-label="Activity views" className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 p-1">
+  return <section aria-label="Live activity" className="surface-card overflow-hidden">
+    <div className="border-b border-[#E5E1D8] px-4 py-3.5"><h2 className="section-title text-[#171C26]">What’s happening</h2><p className="mt-0.5 text-xs text-[#525D70]">{tab==='timeline' ? 'Notes and alerts from this session.' : 'Movement detection and AI routing.'}</p></div>
+    <div role="tablist" aria-label="Activity views" className="grid grid-cols-2 border-b border-[#E5E1D8] bg-[#F8F7F4] p-1">
       {(['timeline','activity'] as const).map(value => {
         const Icon = value==='timeline' ? History : Workflow;
-        return <button key={value} role="tab" id={`${id}-${value}-tab`} aria-controls={`${id}-${value}-panel`} aria-selected={tab===value} tabIndex={tab===value ? 0 : -1} onClick={()=>setTab(value)} onKeyDown={e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'timeline':e.key==='End'?'activity':tab==='timeline'?'activity':'timeline';setTab(next);document.getElementById(`${id}-${next}-tab`)?.focus();}}} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg text-sm font-semibold ${tab===value?'bg-white text-teal-900 shadow-sm':'text-slate-500 hover:text-slate-800'}`}><Icon size={17}/>{value==='timeline'?'Timeline':'System activity'}</button>;
+        return <button key={value} role="tab" id={`${id}-${value}-tab`} aria-controls={`${id}-${value}-panel`} aria-selected={tab===value} tabIndex={tab===value ? 0 : -1} onClick={()=>setTab(value)} onKeyDown={e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const next=e.key==='Home'?'timeline':e.key==='End'?'activity':tab==='timeline'?'activity':'timeline';setTab(next);document.getElementById(`${id}-${next}-tab`)?.focus();}}} className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-full text-xs font-semibold ${tab===value?'bg-white text-[#0D5F59] shadow-xs':'text-[#525D70] hover:text-[#171C26]'}`}><Icon size={15}/>{value==='timeline'?'Timeline':'System activity'}</button>;
       })}
     </div>
     <div role="tabpanel" id={`${id}-${tab}-panel`} aria-labelledby={`${id}-${tab}-tab`} className="max-h-[650px] overflow-y-auto p-3">

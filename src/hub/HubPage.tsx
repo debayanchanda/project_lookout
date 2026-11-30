@@ -145,7 +145,7 @@ import {
 
 type HubMode = 'pair' | 'setup' | 'running';
 type CameraSourceChoice = 'webrtc' | 'webcam' | 'clip';
-type DrawerTab = 'alerts' | 'notes' | 'trace';
+type DrawerTab = 'alerts' | 'notes' | 'people' | 'trace';
 
 const DEFAULT_GO2RTC_URL = 'http://localhost:1984/api/webrtc?src=living_room';
 const HUB_SOURCE_PREFS_KEY = 'lookout_hub_source_prefs';
@@ -1378,7 +1378,7 @@ export function HubPage() {
       (cameraChoice === 'webrtc' && (monitoringCameras.length > 0 || webrtcUrl.trim().length > 0));
 
     return (
-      <div className="min-h-screen bg-[#F8F7F4] text-[#171C26]">
+      <div className="min-h-dvh bg-[#F8F7F4] text-[#171C26]">
         <header className="border-b border-[#E5E1D8] bg-white">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <Link
@@ -1390,7 +1390,7 @@ export function HubPage() {
             </Link>
 
             <div className="flex items-center gap-2">
-              <span className="rounded-full border border-[#99D5C9] bg-[#E6F4F1] px-3 py-1 text-xs font-semibold text-[#0D5F59]">
+              <span className="rounded-full bg-[#E6F4F1] px-3 py-1 text-xs font-semibold text-[#0D5F59]">
                 {pairedHome.homeName}
               </span>
               <button
@@ -1400,7 +1400,7 @@ export function HubPage() {
                   setPairedHome(null);
                   setMode('pair');
                 }}
-                className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E5E1D8] bg-white px-3 text-xs font-semibold text-[#525D70] hover:bg-[#F8F7F4]"
+                className="inline-flex min-h-[40px] items-center rounded-full border border-[#E5E1D8] bg-white px-3.5 text-xs font-semibold text-[#525D70] hover:bg-[#F8F7F4] hover:text-[#171C26]"
               >
                 Switch home
               </button>
@@ -1408,30 +1408,51 @@ export function HubPage() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
-          <div>
-            <h1 className="page-title text-[#171C26]">
-              Set up Home Hub
-            </h1>
-            <p className="mt-1.5 text-sm text-[#525D70]">
-              Connect your camera and review the room zones before starting monitoring.
-            </p>
+        <main className="mx-auto max-w-4xl space-y-7 px-4 py-7 sm:px-6 sm:py-10">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="page-title text-[#171C26]">
+                Set up Home Hub
+              </h1>
+              <p className="page-intro text-[#525D70]">
+                Pick a camera source, check optional features, then start monitoring.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={!cameraSourceReady || posePreloading}
+              onClick={() => void handleStartMonitoring()}
+              className="btn-primary min-h-[48px] shrink-0 px-6 text-sm disabled:opacity-50"
+            >
+              {posePreloading ? (
+                <>
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+                  <span>Loading vision model…</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                  <span>Start monitoring</span>
+                </>
+              )}
+            </button>
           </div>
 
-          <div className="divide-y divide-[#E5E1D8] rounded-2xl border border-[#E5E1D8] bg-white">
+          <div className="surface-card divide-y divide-[#E5E1D8]">
             {/* 1. Camera source */}
-            <div className="space-y-3 p-5 sm:p-6">
+            <div className="space-y-4 p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <Camera className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
-                  <h2 className="text-base font-semibold text-[#171C26]">1. Camera source</h2>
+                  <Camera className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+                  <h2 className="section-title text-[#171C26]">1. Camera source</h2>
                 </div>
-                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
+                <span className="text-xs font-semibold text-[#0D5F59]">
                   Required
                 </span>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="inline-grid w-full grid-cols-3 gap-1.5 rounded-2xl border border-[#E5E1D8] bg-[#F1EFE9] p-1">
                 {(
                   [
                     { id: 'webrtc', label: 'Tapo / CCTV' },
@@ -1443,10 +1464,10 @@ export function HubPage() {
                     key={opt.id}
                     type="button"
                     onClick={() => setCameraChoice(opt.id)}
-                    className={`min-h-[44px] rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
+                    className={`min-h-[42px] rounded-xl px-3 text-sm font-semibold transition-colors ${
                       cameraChoice === opt.id
-                        ? 'border-[#0F766E] bg-[#E6F4F1] text-[#0D5F59]'
-                        : 'border-[#E5E1D8] bg-[#F8F7F4] text-[#525D70] hover:text-[#171C26]'
+                        ? 'bg-white text-[#0D5F59] shadow-xs'
+                        : 'text-[#525D70] hover:text-[#171C26]'
                     }`}
                   >
                     {opt.label}
@@ -1748,10 +1769,10 @@ export function HubPage() {
           </div>
 
           {/* Start Monitoring CTA */}
-          <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
             <Link
               to={`/home/${pairedHome.homeId}`}
-              className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#0F766E] hover:underline"
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[#0F766E] hover:underline underline-offset-4"
             >
               <span>Open Caregiver Portal</span>
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -1761,7 +1782,7 @@ export function HubPage() {
               type="button"
               disabled={!cameraSourceReady || posePreloading}
               onClick={() => void handleStartMonitoring()}
-              className="inline-flex min-h-[52px] items-center gap-2 rounded-2xl bg-[#0F766E] px-7 text-base font-semibold text-white shadow-sm transition-colors hover:bg-[#0D5F59] disabled:opacity-50"
+              className="btn-primary min-h-[50px] px-7 text-sm sm:text-base disabled:opacity-50"
             >
               {posePreloading ? (
                 <>
@@ -1770,7 +1791,7 @@ export function HubPage() {
                 </>
               ) : (
                 <>
-                  <Play className="h-5 w-5 fill-current" aria-hidden="true" />
+                  <Play className="h-4 w-4 fill-current" aria-hidden="true" />
                   <span>Start monitoring</span>
                 </>
               )}
@@ -1784,18 +1805,22 @@ export function HubPage() {
   }
 
   // MODE 3: RUNNING VIEW
+  const openAlertsCount = alerts.filter((a) => a.status === 'open').length;
+
   return (
     <div
       ref={stageRootRef}
-      className="flex min-h-screen flex-col bg-[#0B111B] text-slate-100"
+      className="flex min-h-dvh flex-col bg-[#0B111B] text-slate-100 lg:h-dvh lg:overflow-hidden"
     >
       {/* Running View Top Toolbar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#121A28] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-[#121A28] px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-2 font-bold tracking-tight text-white">
-            <LookoutMark tiled size={28} className="rounded-md ring-1 ring-white/20" />
-            <span>{pairedHome.homeName}</span>
+            <LookoutMark tiled size={26} className="rounded-md ring-1 ring-white/15" />
+            <span className="truncate text-sm sm:text-base">{pairedHome.homeName}</span>
           </span>
+
+          <span className="hidden h-4 w-px bg-slate-700/80 sm:block" aria-hidden="true" />
 
           <StatusPill
             state={effectiveHubState}
@@ -1803,31 +1828,36 @@ export function HubPage() {
             fps={snapshot?.fps ?? 0}
             dark
             size="sm"
+            className="px-0"
           />
 
-          <span className="hidden rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-[11px] text-slate-300 sm:inline-flex">
+          <span className="hidden font-mono text-xs tabular-nums text-slate-400 md:inline">
             {formatHomeTime(Date.now(), homeTz)} home time
           </span>
         </div>
 
-        {/* Action buttons */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Action controls: quiet view tools | primary state toggle | utility */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             disabled={privacyActive}
             onClick={() =>
               setViewMode((m) => (m === 'camera' ? 'stick' : 'camera'))
             }
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0B111B] px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+              effectiveViewMode === 'stick'
+                ? 'bg-teal-500/15 text-teal-200 ring-1 ring-teal-500/35'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
           >
             {effectiveViewMode === 'stick' ? (
               <>
-                <Camera className="h-4 w-4 text-teal-300" aria-hidden="true" />
+                <Camera className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
                 <span>Camera</span>
               </>
             ) : (
               <>
-                <EyeOff className="h-4 w-4 text-teal-300" aria-hidden="true" />
+                <EyeOff className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
                 <span>Stick figure</span>
               </>
             )}
@@ -1835,48 +1865,51 @@ export function HubPage() {
 
           <button
             type="button"
+            onClick={() => void handleOpenZones()}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+          >
+            <MapPin className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+            <span>Zones</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleToggleFullscreen()}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0B111B] px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800"
+            aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
           >
             {isFullscreen ? (
               <>
-                <Minimize2 className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden sm:inline">Exit full screen</span>
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Exit</span>
               </>
             ) : (
               <>
-                <Maximize2 className="h-4 w-4" aria-hidden="true" />
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Full screen</span>
               </>
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => void handleOpenZones()}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0B111B] px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800"
-          >
-            <MapPin className="h-4 w-4 text-teal-300" aria-hidden="true" />
-            <span>Zones</span>
-          </button>
+          <span className="mx-1 hidden h-4 w-px bg-slate-700/80 sm:block" aria-hidden="true" />
 
           {paused ? (
             <button
               type="button"
               onClick={handleResumeMonitoring}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 text-xs font-semibold text-white hover:bg-teal-500"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#0F766E] px-4 text-xs font-semibold text-white shadow-xs hover:bg-[#0D5F59]"
             >
-              <Play className="h-4 w-4" aria-hidden="true" />
+              <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               <span>Resume monitoring</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setPauseDialogOpen(true)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/60 px-3 text-xs font-semibold text-amber-200 hover:bg-amber-900/70"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-950/50 px-3.5 text-xs font-semibold text-amber-200 hover:bg-amber-900/60"
             >
-              <Pause className="h-4 w-4" aria-hidden="true" />
-              <span>Pause monitoring</span>
+              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Pause</span>
             </button>
           )}
 
@@ -1886,22 +1919,32 @@ export function HubPage() {
               stopRunningEngine();
               setMode('setup');
             }}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0B111B] px-3 text-xs font-semibold text-slate-100 hover:bg-slate-800"
+            aria-label="Hub settings"
+            title="Hub settings"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
           >
-            <Settings className="h-4 w-4" aria-hidden="true" />
-            <span>Settings</span>
+            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden md:inline">Settings</span>
           </button>
 
           <button
             type="button"
             aria-label={drawerOpen ? 'Hide side drawer' : 'Show side drawer'}
+            title={drawerOpen ? 'Hide side panel' : 'Show side panel'}
             onClick={() => setDrawerOpen((v) => !v)}
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-700 bg-[#0B111B] text-slate-200 hover:bg-slate-800"
+            className={`relative inline-flex h-[38px] w-[38px] items-center justify-center rounded-full transition-colors ${
+              drawerOpen
+                ? 'bg-slate-800 text-white'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
           >
             {drawerOpen ? (
               <PanelRightClose className="h-4 w-4" aria-hidden="true" />
             ) : (
               <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
+            )}
+            {!drawerOpen && openAlertsCount > 0 && (
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />
             )}
           </button>
         </div>
@@ -1909,7 +1952,7 @@ export function HubPage() {
 
       {/* Banners: Privacy Mode / Clock Skew / Toast */}
       {Object.keys(alertSync).length > 0 && (
-        <div role="alert" className="bg-amber-950 px-4 py-3 text-sm text-amber-100">
+        <div role="alert" className="shrink-0 bg-amber-950 px-4 py-2.5 text-xs font-medium text-amber-100">
           {Object.values(alertSync).includes('failed')
             ? 'An alert could not sync. Local monitoring continues; check your connection and sign-in.'
             : 'Alerts are waiting to sync. Local monitoring continues; remote delivery is not confirmed.'}
@@ -1918,10 +1961,10 @@ export function HubPage() {
       {privacyActive && privacyUntilLabel && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 border-b border-slate-700 bg-slate-800/95 px-4 py-2.5 text-sm font-medium text-slate-100"
+          className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-700 bg-slate-800/95 px-4 py-2 text-xs font-medium text-slate-100"
         >
           <span className="inline-flex items-center gap-2">
-            <EyeOff className="h-4 w-4 text-teal-300" aria-hidden="true" />
+            <EyeOff className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
             <span>{COPY.privacyOn(privacyUntilLabel)}</span>
           </span>
         </div>
@@ -1930,7 +1973,7 @@ export function HubPage() {
       {clockSkewWarn && (
         <div
           role="alert"
-          className="flex items-center gap-2 border-b border-amber-500/40 bg-amber-950/80 px-4 py-2 text-xs text-amber-100"
+          className="flex shrink-0 items-center gap-2 border-b border-amber-500/40 bg-amber-950/80 px-4 py-2 text-xs text-amber-100"
         >
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
           <span>
@@ -1942,7 +1985,7 @@ export function HubPage() {
 
       {incidentNotice && <IncidentNotice key={incidentNotice.id} title={incidentNotice.title} detail={incidentNotice.detail} onDismiss={()=>setIncidentNotice(null)} onOpen={()=>{window.open('/home/'+encodeURIComponent(pairedHome!.homeId)+'/alerts/'+encodeURIComponent(incidentNotice.id),'_blank','noopener');setIncidentNotice(null);}}/>}
       {toast && !incidentNotice && (
-        <div className="px-4 pt-3">
+        <div className="shrink-0 px-4 pt-2.5">
           <Toast
             open
             variant={toast.variant}
@@ -1956,19 +1999,18 @@ export function HubPage() {
       {/* Single-Tab Web Lock Blocker OR Other-Hub Lease Warning */}
       {leaderBlocked ? (
         <main className="flex flex-1 items-center justify-center p-6">
-          <div className="max-w-md rounded-3xl border border-amber-500/40 bg-[#121A28] p-6 text-center">
-            <AlertCircle className="mx-auto h-10 w-10 text-amber-400" aria-hidden="true" />
+          <div className="max-w-md rounded-2xl border border-amber-500/35 bg-[#121A28] p-6 text-center">
+            <AlertCircle className="mx-auto h-9 w-9 text-amber-400" aria-hidden="true" />
             <h1 className="mt-4 text-xl font-bold text-white">
               This Hub is already running in another tab
             </h1>
             <p className="mt-2 text-sm text-slate-300">
               Only one browser tab runs camera tracking at a time to prevent duplicate alerts.
-              Switch to the active Hub tab or close it first.
             </p>
             <button
               type="button"
               onClick={() => setLeadershipAttempt((attempt) => attempt + 1)}
-              className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-600 px-5 text-sm font-semibold text-white hover:bg-teal-500"
+              className="btn-primary mt-5 px-5 text-sm"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
               <span>Check again</span>
@@ -1977,28 +2019,28 @@ export function HubPage() {
         </main>
       ) : otherHubStatus && !leaseTakenOver ? (
         <main className="flex flex-1 items-center justify-center p-6">
-          <div className="max-w-md rounded-3xl border border-amber-500/40 bg-[#121A28] p-6 text-center">
-            <Monitor className="mx-auto h-10 w-10 text-amber-400" aria-hidden="true" />
+          <div className="max-w-md rounded-2xl border border-amber-500/35 bg-[#121A28] p-6 text-center">
+            <Monitor className="mx-auto h-9 w-9 text-amber-400" aria-hidden="true" />
             <h1 className="mt-4 text-xl font-bold text-white">
-              Another Home Hub is currently active
+              Another Home Hub is active
             </h1>
             <p className="mt-2 text-sm text-slate-300">
               Hub <code className="font-mono text-amber-200">{otherHubStatus.hubId}</code>{' '}
               checked in recently ({Math.round(otherHubStatus.fps)} fps). Take over only if
-              you want this computer to replace it.
+              this computer should replace it.
             </p>
-            <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setMode('setup')}
-                className="inline-flex min-h-[44px] items-center rounded-xl border border-slate-700 bg-[#0B111B] px-4 text-sm font-semibold text-slate-200"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-slate-700 bg-[#0B111B] px-4 text-sm font-semibold text-slate-200 hover:bg-slate-800"
               >
                 Back to setup
               </button>
               <button
                 type="button"
                 onClick={() => setLeaseTakenOver(true)}
-                className="inline-flex min-h-[44px] items-center rounded-xl bg-amber-600 px-5 text-sm font-semibold text-white hover:bg-amber-500"
+                className="inline-flex min-h-[44px] items-center rounded-full bg-amber-600 px-5 text-sm font-semibold text-white hover:bg-amber-500"
               >
                 Take over
               </button>
@@ -2006,32 +2048,58 @@ export function HubPage() {
           </div>
         </main>
       ) : (
-        /* Main Stage + Collapsible Side Drawer */
-        <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
-          {/* Primary Full-Screen Dark Stage */}
-          <main className="flex flex-1 flex-col justify-between gap-3 p-3 sm:p-4">
+        /* Main Stage + Independently Scrollable Dark Side Drawer */
+        <div className="flex flex-1 min-h-0 flex-col lg:flex-row lg:overflow-hidden">
+          {/* Primary Viewport-Locked Camera Stage */}
+          <main className="flex flex-1 min-h-0 min-w-0 flex-col gap-2.5 p-3 sm:p-4">
+            {/* Multi-camera pill switcher */}
             {monitoringCameras.length > 0 && (
-              <div className="flex flex-wrap gap-2" aria-label="Monitored cameras">
-                {monitoringCameras.map((camera) => (
-                  <button
-                    key={camera.id}
-                    type="button"
-                    aria-pressed={viewedCamera?.id === camera.id}
-                    onClick={() => setViewCameraId(camera.id)}
-                    className="min-h-[44px] rounded-xl border border-slate-700 px-3 text-xs font-semibold text-white aria-pressed:border-teal-400"
-                  >
-                    {camera.name} · {paused ? 'Paused' : cameraStates[camera.id] ?? 'connecting'}
-                  </button>
-                ))}
+              <div
+                className="flex shrink-0 flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="Monitored cameras"
+              >
+                {monitoringCameras.map((camera) => {
+                  const isSelected = viewedCamera?.id === camera.id;
+                  const state = paused ? 'paused' : cameraStates[camera.id] ?? 'connecting';
+                  const dotColor =
+                    state === 'online'
+                      ? 'bg-emerald-400'
+                      : state === 'paused' || state === 'connecting'
+                        ? 'bg-amber-400'
+                        : 'bg-rose-400';
+                  return (
+                    <button
+                      key={camera.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => setViewCameraId(camera.id)}
+                      className={`inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                        isSelected
+                          ? 'border-teal-400/70 bg-teal-500/15 text-white'
+                          : 'border-slate-800 bg-[#121A28] text-slate-300 hover:border-slate-700 hover:text-white'
+                      }`}
+                    >
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`} aria-hidden="true" />
+                      <span>{camera.name}</span>
+                      <span className="font-normal text-slate-400">{state}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
-            <div className="relative flex flex-1 min-h-[300px] items-center justify-center overflow-hidden rounded-3xl border border-slate-800 bg-[#0B111B]">
+
+            {/* Maximized Video Stage (Container-Query Exact Aspect Fit: zero void, zero clipping) */}
+            <div
+              className="relative flex flex-1 min-h-[280px] items-center justify-center overflow-hidden rounded-2xl border border-slate-800/90 bg-[#070B12]"
+              style={{ containerType: 'size' }}
+            >
               <div
-                className="relative w-full"
+                className="relative overflow-hidden rounded-lg"
                 style={{
                   aspectRatio: String(videoAspect),
-                  maxHeight: 'min(68vh, 100vh - 180px)',
-                  maxWidth: `calc(min(68vh, 100vh - 180px) * ${videoAspect})`,
+                  width: `min(100cqw, calc(100cqh * ${videoAspect}))`,
+                  height: `min(100cqh, calc(100cqw / ${videoAspect}))`,
                 }}
               >
                 {monitoringCameras.length === 0 && <video
@@ -2091,20 +2159,28 @@ export function HubPage() {
               </div>
 
               {paused && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B111B]/85 p-6 text-center">
-                  <Pause className="h-10 w-10 text-amber-400" aria-hidden="true" />
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B111B]/85 p-6 text-center backdrop-blur-xs">
+                  <Pause className="h-9 w-9 text-amber-400" aria-hidden="true" />
                   <p className="mt-3 text-lg font-bold text-white">Monitoring paused</p>
                   <p className="mt-1 text-sm text-slate-300">
-                    Press Resume monitoring above to continue local pose tracking.
+                    Local pose tracking and alerts are on hold.
                   </p>
+                  <button
+                    type="button"
+                    onClick={handleResumeMonitoring}
+                    className="btn-primary mt-5 px-6 text-sm"
+                  >
+                    <Play className="h-4 w-4 fill-current" aria-hidden="true" />
+                    <span>Resume monitoring</span>
+                  </button>
                 </div>
               )}
             </div>
 
-            <PeoplePanel state={people.state} store={peopleStore} local={pairedHome?.demo} canManage={pairedHome?.role !== 'hub'} status={people.status} faces={people.faces} />
             {/* Bottom Telemetry Bar */}
             <TelemetryBar
               dark
+              className="shrink-0"
               counters={counters}
               entries={traceEntries}
               strictLocal={strictLocal}
@@ -2113,22 +2189,23 @@ export function HubPage() {
             />
           </main>
 
-          {/* Collapsible Side Drawer */}
+          {/* Collapsible Dark Side Drawer (scrolls independently) */}
           {drawerOpen && (
             <aside
               aria-label="Home Hub activity drawer"
-              className="flex w-full flex-col border-t border-slate-800 bg-[#121A28] lg:w-96 lg:border-t-0 lg:border-l"
+              className="flex w-full shrink-0 flex-col border-t border-slate-800/90 bg-[#121A28] lg:h-full lg:min-h-0 lg:w-[370px] lg:border-t-0 lg:border-l"
             >
               <div
                 role="tablist"
                 aria-label="Hub drawer tabs"
-                className="grid grid-cols-3 gap-1 border-b border-slate-800 p-2"
+                className="grid shrink-0 grid-cols-4 gap-1 border-b border-slate-800/90 p-2"
               >
                 {(
                   [
-                    { id: 'alerts', label: `Alerts (${alerts.filter((a) => a.status === 'open').length})` },
-                    { id: 'notes', label: `Notes (${notes.length})` },
-                    { id: 'trace', label: 'Trace' },
+                    { id: 'alerts', label: 'Alerts', count: openAlertsCount, urgent: openAlertsCount > 0 },
+                    { id: 'notes', label: 'Notes', count: notes.length, urgent: false },
+                    { id: 'people', label: 'People', count: people.state.pending.length, urgent: people.state.pending.length > 0 },
+                    { id: 'trace', label: 'Trace', count: null, urgent: false },
                   ] as const
                 ).map((t) => (
                   <button
@@ -2137,22 +2214,35 @@ export function HubPage() {
                     role="tab"
                     aria-selected={drawerTab === t.id}
                     onClick={() => setDrawerTab(t.id)}
-                    className={`min-h-[44px] rounded-xl text-xs font-semibold transition-colors ${
+                    className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-full px-2 text-xs font-semibold transition-colors ${
                       drawerTab === t.id
-                        ? 'bg-teal-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                        ? 'bg-[#0F766E] text-white'
+                        : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'
                     }`}
                   >
-                    {t.label}
+                    <span>{t.label}</span>
+                    {typeof t.count === 'number' && t.count > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums ${
+                          drawerTab === t.id
+                            ? 'bg-white/20 text-white'
+                            : t.urgent
+                              ? 'bg-rose-500/25 text-rose-200'
+                              : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {t.count > 99 ? '99+' : t.count}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
 
-              <div className="flex-1 overflow-y-auto p-3 space-y-3">
+              <div className="dark-scroll flex-1 min-h-0 space-y-2.5 overflow-y-auto p-3">
                 {drawerTab === 'alerts' &&
                   (alerts.length === 0 ? (
-                    <div className="rounded-2xl border border-slate-800 bg-[#0B111B] p-5 text-center text-xs text-slate-400">
-                      No alerts recorded yet. Safety monitoring is active.
+                    <div className="rounded-2xl border border-slate-800 bg-[#0B111B]/80 p-6 text-center text-xs text-slate-400">
+                      No alerts recorded. Safety monitoring is active.
                     </div>
                   ) : (
                     alerts.slice(0, 10).map((alert) => (
@@ -2161,13 +2251,14 @@ export function HubPage() {
                         alert={alert}
                         tz={homeTz}
                         compact
+                        dark
                         onAcknowledge={() => setAckAlert(alert)}
                       />
                     ))
                   ))}
 
                 {drawerTab === 'notes' && (snapshot?.ruleCounters?.length ?? 0) > 0 && (
-                  <div className="rounded-2xl border border-slate-800 bg-[#0B111B] p-3 text-xs text-slate-300" data-testid="hub-rule-counters">
+                  <div className="rounded-2xl border border-slate-800 bg-[#0B111B]/80 p-3 text-xs text-slate-300" data-testid="hub-rule-counters">
                     <p className="mb-1.5 font-semibold text-slate-100">Counting rules</p>
                     <ul className="space-y-1">
                       {snapshot!.ruleCounters.map((c) => (
@@ -2184,14 +2275,26 @@ export function HubPage() {
 
                 {drawerTab === 'notes' &&
                   (notes.length === 0 ? (
-                    <div className="rounded-2xl border border-slate-800 bg-[#0B111B] p-5 text-center text-xs text-slate-400">
-                      Activity notes will appear here as movement is observed.
+                    <div className="rounded-2xl border border-slate-800 bg-[#0B111B]/80 p-6 text-center text-xs text-slate-400">
+                      Activity notes appear here as movement is observed.
                     </div>
                   ) : (
                     notes.slice(0, 15).map((note) => (
-                      <NoteRow key={note.id} note={note} tz={homeTz} />
+                      <NoteRow key={note.id} note={note} tz={homeTz} dark />
                     ))
                   ))}
+
+                {drawerTab === 'people' && (
+                  <PeoplePanel
+                    dark
+                    state={people.state}
+                    store={peopleStore}
+                    local={pairedHome?.demo}
+                    canManage={pairedHome?.role !== 'hub'}
+                    status={people.status}
+                    faces={people.faces}
+                  />
+                )}
 
                 {drawerTab === 'trace' && (
                   <BehindTheScenesTrace

@@ -386,11 +386,11 @@ export function SettingsPage() {
       {/* Section 2: Privacy (honest copy per §29.3) */}
       <section
         aria-label="Privacy settings"
-        className="rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-6 space-y-4"
+        className="surface-card space-y-4 p-5 sm:p-6"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Lock className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
+            <Lock className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
             <h2 className="section-title text-[#171C26]">
               Privacy
             </h2>
@@ -402,12 +402,11 @@ export function SettingsPage() {
 
         <div className="divide-y divide-[#E5E1D8]">
           {!isDemo && (
-            <div className="flex items-start justify-between gap-4 py-3.5">
+            <div className="flex items-start justify-between gap-4 py-4 first:pt-0">
               <div>
                 <h3 className="text-sm font-semibold text-[#171C26]">Remote live camera access</h3>
-                <p className="mt-1 text-xs text-[#525D70]">
-                  Let paired caregivers view live video off home Wi-Fi. Video can travel through an
-                  encrypted relay. Privacy mode and Strict local pause remote viewing.
+                <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-[#525D70]">
+                  Let paired caregivers view live video off home Wi-Fi via an encrypted relay. Paused automatically by Privacy mode or Strict local AI.
                 </p>
               </div>
               <button
@@ -417,21 +416,26 @@ export function SettingsPage() {
                 aria-checked={remoteCameraEnabled}
                 disabled={!isOwner || remoteCameraBusy || (settings.strictLocal && !remoteCameraEnabled)}
                 onClick={() => void toggleRemoteCameras()}
-                className="min-h-[44px] shrink-0 rounded-lg border border-[#E5E1D8] px-3 text-sm font-semibold disabled:opacity-50"
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+                  remoteCameraEnabled ? 'bg-[#0F766E]' : 'bg-[#D6D1C4]'
+                }`}
               >
-                {remoteCameraEnabled ? 'On' : 'Off'}
+                <span
+                  className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                    remoteCameraEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
               </button>
             </div>
           )}
           {/* cloudFramesAllowed */}
-          <div className="flex items-start justify-between gap-4 py-3.5 first:pt-0">
+          <div className="flex items-start justify-between gap-4 py-4 first:pt-0">
             <div>
               <p className="text-sm font-semibold text-[#171C26]">
                 Allow one photo to the cloud when on-device AI is unsure
               </p>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#525D70]">
-                Sends up to six sampled images from the available recent two-minute window for a cloud second opinion on uncertain falls or
-                visual rules. Routine activity notes never send photos to the cloud.
+              <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-[#525D70]">
+                Sends up to six sampled still frames for a cloud second opinion on uncertain falls or visual rules. Routine notes never send photos.
               </p>
             </div>
             <button
@@ -456,14 +460,13 @@ export function SettingsPage() {
           </div>
 
           {/* alertImagesEnabled */}
-          <div className="flex items-start justify-between gap-4 py-3.5">
+          <div className="flex items-start justify-between gap-4 py-4">
             <div>
               <p className="text-sm font-semibold text-[#171C26]">
                 Send alert photos to family phones — 24h expiry
               </p>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#525D70]">
-                Attaches a private still snapshot to urgent alerts so paired family members can
-                check what happened. Photos are readable only by members and expire after 24 hours.
+              <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-[#525D70]">
+                Attaches one private still snapshot to urgent alerts for paired members. Automatically deleted after 24 hours.
               </p>
             </div>
             <button
@@ -488,15 +491,13 @@ export function SettingsPage() {
           </div>
 
           {/* strictLocal */}
-          <div className="flex items-start justify-between gap-4 py-3.5">
+          <div className="flex items-start justify-between gap-4 py-4">
             <div>
               <p className="text-sm font-semibold text-[#171C26]">
                 Strict local AI — never send frames to cloud AI or Storage; text alerts still sync
               </p>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#525D70]">
-                Turns off all cloud photos and alert snapshots so zero images ever leave the home
-                computer. Text-only alerts, notes, and hub heartbeats continue syncing so family
-                phones stay notified.
+              <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-[#525D70]">
+                Zero images leave the home computer. Text-only alerts, notes, and heartbeats still sync to family devices.
               </p>
             </div>
             <button
@@ -518,13 +519,17 @@ export function SettingsPage() {
             </button>
           </div>
 
-          <div className="flex items-start justify-between gap-4 py-3.5">
+          <div className="flex items-center justify-between gap-4 pt-4">
             <div>
               <p className="text-sm font-semibold text-[#171C26]">Push alerts on this browser</p>
               <p className="mt-0.5 text-xs text-[#525D70]">Receive alerts when Lookout is in the background.</p>
             </div>
-            <button type="button" disabled={isDemo || pushBusy} onClick={() => void enablePush()}
-              className="rounded-full bg-[#0F766E] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            <button
+              type="button"
+              disabled={isDemo || pushBusy}
+              onClick={() => void enablePush()}
+              className="btn-secondary min-h-[40px] shrink-0 px-4 text-xs text-[#0F766E] disabled:opacity-50"
+            >
               {pushBusy ? 'Enabling…' : 'Enable push'}
             </button>
           </div>
@@ -534,11 +539,11 @@ export function SettingsPage() {
       {/* Section 3: Devices & Members */}
       <section
         aria-label="Devices and members"
-        className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs space-y-5"
+        className="surface-card space-y-5 p-5 sm:p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Monitor className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
+            <Monitor className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
             <h2 className="section-title text-[#171C26]">
               Devices &amp; family members
             </h2>
@@ -548,7 +553,7 @@ export function SettingsPage() {
             <button
               type="button"
               onClick={() => void requestPairingCode('caregiver')}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
+              className="btn-primary px-4 text-sm"
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Add device</span>
@@ -557,21 +562,20 @@ export function SettingsPage() {
         </div>
 
         {/* Paired Hubs */}
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[#525D70]">
             Paired Home Hubs
           </h3>
           {hubMembers.length === 0 ? (
-            <p className="rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] px-4 py-3 text-xs text-[#525D70]">
-              No home computer paired yet. Click &ldquo;Add device&rdquo; and choose Home Hub to
-              generate a pairing code.
+            <p className="text-xs text-[#525D70]">
+              No home computer paired yet. Choose &ldquo;Add device&rdquo; → Home Hub to generate a code.
             </p>
           ) : (
-            <ul className="space-y-2">
+            <ul className="divide-y divide-[#E5E1D8] border-y border-[#E5E1D8]">
               {hubMembers.map((hub) => (
                 <li
                   key={hub.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/60 px-4 py-3"
+                  className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
                   <div className="flex items-center gap-3">
                     <Monitor className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
@@ -586,7 +590,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => setRemoveMemberTarget(hub)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-800 hover:bg-rose-50"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                     >
                       <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Remove</span>
@@ -599,22 +603,22 @@ export function SettingsPage() {
         </div>
 
         {/* Members */}
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[#525D70]">
             Family members
           </h3>
           {peopleMembers.length === 0 ? (
-            <p className="rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] px-4 py-3 text-xs text-[#525D70]">
+            <p className="text-xs text-[#525D70]">
               No caregiver members listed yet.
             </p>
           ) : (
-            <ul className="space-y-2">
+            <ul className="divide-y divide-[#E5E1D8] border-y border-[#E5E1D8]">
               {peopleMembers.map((member) => {
                 const isLastOwner = member.role === 'owner' && ownerCount <= 1;
                 return (
                   <li
                     key={member.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/60 px-4 py-3"
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
                   >
                     <div className="flex items-center gap-3">
                       <Smartphone
@@ -626,7 +630,7 @@ export function SettingsPage() {
                           <p className="text-sm font-semibold text-[#171C26]">
                             {member.displayName || member.id}
                           </p>
-                          <span className="rounded-full border border-[#99D5C9] bg-[#E6F4F1] px-2 py-0.5 text-[11px] font-semibold capitalize text-[#0D5F59]">
+                          <span className="rounded-full bg-[#E6F4F1] px-2 py-0.5 text-[11px] font-semibold capitalize text-[#0D5F59]">
                             {member.role}
                           </span>
                         </div>
@@ -648,7 +652,7 @@ export function SettingsPage() {
                             : 'Remove member'
                         }
                         onClick={() => setRemoveMemberTarget(member)}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-800 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-45"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>Remove</span>
@@ -666,7 +670,7 @@ export function SettingsPage() {
       {isOwner && home && (
         <section
           aria-label="Danger zone"
-          className="rounded-2xl border border-rose-300 bg-rose-50/40 p-5 space-y-3"
+          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-200 bg-rose-50/40 p-5 sm:flex-row sm:items-center"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle
@@ -675,9 +679,8 @@ export function SettingsPage() {
             />
             <div>
               <h2 className="text-base font-semibold text-rose-950">Danger zone</h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-rose-900">
-                Deleting this home permanently removes all alerts, activity notes, rules,
-                contacts, paired devices, and any stored alert snapshots.
+              <p className="mt-0.5 max-w-md text-xs leading-relaxed text-rose-900">
+                Permanently removes all alerts, notes, rules, contacts, and paired devices for this home.
               </p>
             </div>
           </div>
@@ -685,7 +688,7 @@ export function SettingsPage() {
           <button
             type="button"
             onClick={() => setDeleteHomeOpen(true)}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-rose-800"
+            className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-rose-700 px-4 text-sm font-semibold text-white hover:bg-rose-800"
           >
             <Trash2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Delete this home</span>

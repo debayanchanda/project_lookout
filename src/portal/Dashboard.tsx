@@ -351,9 +351,9 @@ export function Dashboard() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Page heading + Quick Actions */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="page-title text-[#171C26]">
             Dashboard
@@ -371,7 +371,7 @@ export function Dashboard() {
               aria-haspopup="menu"
               aria-expanded={privacyMenuOpen}
               onClick={() => setPrivacyMenuOpen((v) => !v)}
-              className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold transition-colors ${
+              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold ${
                 privacyActive
                   ? 'border-slate-400 bg-slate-100 text-slate-900 hover:bg-slate-200'
                   : 'border-[#E5E1D8] bg-white text-[#171C26] hover:bg-[#F1EFE9]'
@@ -379,7 +379,7 @@ export function Dashboard() {
             >
               <EyeOff className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
               <span>Privacy mode</span>
-              <ChevronDown className="h-4 w-4 shrink-0 opacity-75" aria-hidden="true" />
+              <ChevronDown className="h-4 w-4 shrink-0 opacity-70" aria-hidden="true" />
             </button>
 
             {privacyMenuOpen && (
@@ -406,7 +406,7 @@ export function Dashboard() {
                     type="button"
                     role="menuitem"
                     onClick={() => void handleSelectPrivacy(mins)}
-                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-medium text-[#171C26] transition-colors hover:bg-[#E6F4F1]/60"
+                    className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-medium text-[#171C26] hover:bg-[#E6F4F1]/60"
                   >
                     <span>{mins} min</span>
                     <span className="text-xs text-[#525D70]">Pause video</span>
@@ -419,7 +419,7 @@ export function Dashboard() {
                       type="button"
                       role="menuitem"
                       onClick={() => void handleSelectPrivacy(0)}
-                      className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#E6F4F1]"
+                      className="flex min-h-11 w-full items-center justify-between rounded-xl px-3 text-left text-sm font-semibold text-[#0F766E] hover:bg-[#E6F4F1]"
                     >
                       <span>End now</span>
                       <span className="text-xs">Resume video</span>
@@ -434,21 +434,21 @@ export function Dashboard() {
           <button
             type="button"
             onClick={() => void handleSummarizeToday()}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-[#E5E1D8] bg-white px-3.5 text-sm font-semibold text-[#171C26] transition-colors hover:border-[#0F766E]/40 hover:bg-[#E6F4F1]/50"
+            className="btn-secondary min-h-[42px] px-3.5 text-sm"
           >
             <Sparkles className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
             <span>Summarise today</span>
           </button>
 
-          {/* Ask */}
+          {/* Ask (primary when calm, secondary when open alerts demand focus) */}
           <button
             type="button"
             onClick={() => navigate(`/home/${routeHomeId}/timeline?focusAsk=1`)}
-            className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-5 text-sm font-semibold transition-colors ${
+            className={
               openAlerts.length > 0
-                ? 'border border-[#E5E1D8] bg-white text-[#0F766E] hover:bg-[#E6F4F1]'
-                : 'bg-[#0F766E] text-white hover:bg-[#0D5F59]'
-            }`}
+                ? 'btn-secondary min-h-[42px] px-4 text-sm text-[#0F766E]'
+                : 'btn-primary min-h-[42px] px-5 text-sm'
+            }
           >
             <MessageCircleQuestion className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Ask</span>
@@ -472,19 +472,19 @@ export function Dashboard() {
             Open alerts
           </h2>
           {openAlerts.length > 0 && (
-            <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-900">
+            <span className="rounded-full bg-rose-50 px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-rose-800">
               {openAlerts.length} open
             </span>
           )}
         </div>
 
         {openAlerts.length === 0 ? (
-          <div className="flex items-start gap-3 rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700">
+          <div className="surface-card flex items-center gap-3.5 p-4 sm:p-5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#E6F4F1] text-[#0F766E]">
               <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
             </span>
-            <div>
-              <p className="text-sm font-semibold text-[#171C26]">No open alerts</p>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#171C26]">All quiet right now</p>
               <p className="mt-0.5 text-sm text-[#525D70]">
                 {lastSeenNote ? `No alerts today. Last seen ${lastSeenTime} in the ${lastSeenZone}.` : 'No recent activity recorded.'}
               </p>
@@ -505,58 +505,58 @@ export function Dashboard() {
         )}
       </section>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* Today at a glance */}
-        <section aria-label="Today at a glance" className="space-y-3">
+        <section aria-label="Today at a glance" className="surface-card p-5 sm:p-6">
           <h2 className="section-title text-[#171C26]">
             Today at a glance
           </h2>
 
-          <div className="grid grid-cols-2 gap-x-5 gap-y-4 rounded-2xl border border-[#E5E1D8] bg-white p-4 sm:p-5">
+          <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-[#E5E1D8] pt-4">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span>Last seen</span>
-              </div>
-              <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
+              </p>
+              <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-[#171C26]">
                 {lastSeenNote ? lastSeenTime : '—'}
               </p>
               <p className="mt-0.5 text-xs text-[#525D70]">
-                {lastSeenNote ? `In the ${lastSeenZone}` : 'No activity yet today'}
+                {lastSeenNote ? `In the ${lastSeenZone}` : 'No activity yet'}
               </p>
             </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
                 <Activity className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span>Last activity</span>
-              </div>
-              <p className="mt-2 text-sm font-semibold text-[#171C26]">
+              </p>
+              <p className="mt-1.5 text-sm font-semibold leading-snug text-[#171C26]">
                 {latestNote ? latestNote.activity : 'Waiting for notes'}
               </p>
-              <p className="mt-1 text-xs capitalize text-[#525D70]">
+              <p className="mt-0.5 text-xs capitalize text-[#525D70]">
                 {latestNote
                   ? `Posture: ${latestNote.posture}`
-                  : 'Notes update as activity changes'}
+                  : 'Updates automatically'}
               </p>
             </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
                 <FileText className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span>Notes today</span>
-              </div>
-              <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
+              </p>
+              <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-[#171C26]">
                 {todayNotes.length}
               </p>
             </div>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
                 <Bell className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span>Alerts today</span>
-              </div>
-              <p className="mt-2 font-mono text-lg font-bold text-[#171C26]">
+              </p>
+              <p className="mt-1.5 font-mono text-base font-bold tabular-nums text-[#171C26]">
                 {openAlerts.length} open · {handledAlerts.length} handled
               </p>
               <p className="mt-0.5 text-xs text-[#525D70]">
@@ -569,12 +569,12 @@ export function Dashboard() {
         {/* Home Hub Status Card */}
         <section
           aria-label="Home computer status"
-          className={`self-start rounded-2xl border bg-white p-4 sm:p-5 ${
-            hubOffline ? 'border-rose-300 ring-1 ring-rose-200' : 'border-[#E5E1D8]'
+          className={`surface-card self-start p-5 sm:p-6 ${
+            hubOffline ? 'border-rose-300 ring-1 ring-rose-200' : ''
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               <h2 className="section-title text-[#171C26]">
                 Home computer
               </h2>
@@ -586,9 +586,9 @@ export function Dashboard() {
               />
             </div>
 
-            <span className="inline-flex items-center gap-1.5 text-xs text-[#525D70]">
+            <span className="inline-flex items-center gap-1 text-xs text-[#525D70]">
               <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Last heartbeat: {lastBeatLabel}</span>
+              <span>{lastBeatLabel}</span>
             </span>
           </div>
 
@@ -607,16 +607,16 @@ export function Dashboard() {
           {privacyActive && privacyUntilLabel && (
             <div
               role="status"
-              className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-2.5 text-sm text-slate-900"
+              className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E1D8] bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-[#171C26]"
             >
               <span className="flex items-center gap-2 font-medium">
-                <EyeOff className="h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
+                <EyeOff className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span>{COPY.privacyOn(privacyUntilLabel)}</span>
               </span>
               <button
                 type="button"
                 onClick={() => void handleSelectPrivacy(0)}
-                className="inline-flex min-h-11 items-center rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-[#171C26] hover:bg-slate-50"
+                className="btn-secondary min-h-[38px] px-3.5 text-xs"
               >
                 End now
               </button>
@@ -635,7 +635,7 @@ export function Dashboard() {
           )}
 
           {/* Metrics grid */}
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-[#E5E1D8] pt-4">
+          <dl className="mt-4 grid grid-cols-2 gap-x-5 gap-y-4 border-t border-[#E5E1D8] pt-4">
             <div className="min-w-0">
               <dt className="flex items-center gap-1.5 text-xs font-medium text-[#525D70]">
                 <Camera className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
@@ -672,7 +672,7 @@ export function Dashboard() {
                 <Activity className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                 <span>Tracking speed</span>
               </dt>
-              <dd className="mt-1 font-mono text-sm font-semibold text-[#171C26]">
+              <dd className="mt-1 font-mono text-sm font-semibold tabular-nums text-[#171C26]">
                 {!hubOffline && hubStatus ? `${Math.round(hubStatus.fps)} fps` : '—'}
               </dd>
             </div>

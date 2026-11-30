@@ -330,7 +330,7 @@ export function ContactsPage() {
           <button
             type="button"
             onClick={openAddSheet}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 shrink-0 rounded-full bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
+            className="btn-primary shrink-0 px-5 text-sm"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Add contact</span>
@@ -359,14 +359,12 @@ export function ContactsPage() {
           <div className="space-y-1">
             {!hasExternalChannel && (
               <p className="font-semibold">
-                Push alerts are available. Add a paired
-                phone app so alerts reach you reliably even when this tab is closed.
+                Add a paired phone app so alerts reach you when this tab is closed.
               </p>
             )}
             {!hasBackup && (
               <p className={!hasExternalChannel ? 'text-xs' : 'font-semibold'}>
-                No backup contact is set. Add at least one Backup contact so urgent alerts can
-                escalate if the Main caregiver cannot answer.
+                Add a Backup contact so urgent alerts escalate if the Main caregiver cannot answer.
               </p>
             )}
           </div>
@@ -377,13 +375,13 @@ export function ContactsPage() {
       {contacts.length === 0 ? (
         <EmptyState
           title="No contacts added yet"
-          description="Add a primary caregiver and a backup family member to receive safety alerts."
+          description="Add a main caregiver and a backup family member to receive safety alerts."
           icon={<UserPlus className="h-6 w-6" aria-hidden="true" />}
           actionLabel={isOwner ? 'Add contact' : undefined}
           onAction={isOwner ? openAddSheet : undefined}
         />
       ) : (
-        <div className="grid gap-3">
+        <div className="surface-card divide-y divide-[#E5E1D8]">
           {contacts.map((contact) => {
             const isMain = contact.role === 'main';
             const pushLabel = contact.channels.pushUid
@@ -393,19 +391,19 @@ export function ContactsPage() {
             return (
               <article
                 key={contact.id}
-                className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs sm:p-5"
+                className="p-4 sm:p-5"
               >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-base font-semibold text-[#171C26]">
                         {contact.name}
                       </h2>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                           isMain
-                            ? 'border-[#99D5C9] bg-[#E6F4F1] text-[#0D5F59]'
-                            : 'border-[#D6D1C4] bg-[#F1EFE9] text-[#334155]'
+                            ? 'bg-[#E6F4F1] text-[#0D5F59]'
+                            : 'bg-[#F1EFE9] text-[#525D70]'
                         }`}
                       >
                         <Bell className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -413,10 +411,10 @@ export function ContactsPage() {
                       </span>
                     </div>
 
-                    {/* Channel chips with verified ticks */}
-                    <div className="flex flex-wrap items-center gap-2">
+                    {/* Clean inline channels */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#525D70]">
                       {contact.channels.email && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E1D8] bg-[#F8F7F4] px-3 py-1 text-xs font-medium text-[#171C26]">
+                        <span className="inline-flex items-center gap-1.5 text-[#171C26]">
                           <Mail className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                           <span>{contact.channels.email}</span>
                           {contact.verified.email && (
@@ -429,7 +427,7 @@ export function ContactsPage() {
                       )}
 
                       {(contact.channels.telegramChatId || contact.verified.telegram) && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E1D8] bg-[#F8F7F4] px-3 py-1 text-xs font-medium text-[#171C26]">
+                        <span className="inline-flex items-center gap-1.5 text-[#171C26]">
                           <MessageSquare
                             className="h-3.5 w-3.5 shrink-0 text-[#0F766E]"
                             aria-hidden="true"
@@ -445,7 +443,7 @@ export function ContactsPage() {
                       )}
 
                       {pushLabel && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E1D8] bg-[#F8F7F4] px-3 py-1 text-xs font-medium text-[#171C26]">
+                        <span className="inline-flex items-center gap-1.5 text-[#171C26]">
                           <Smartphone
                             className="h-3.5 w-3.5 shrink-0 text-[#0F766E]"
                             aria-hidden="true"
@@ -461,9 +459,7 @@ export function ContactsPage() {
                       {!contact.channels.email &&
                         !contact.channels.telegramChatId &&
                         !contact.channels.pushUid && (
-                          <span className="text-xs text-[#525D70]">
-                            No alert channels configured yet
-                          </span>
+                          <span>No alert channels configured</span>
                         )}
                     </div>
                   </div>
@@ -474,7 +470,7 @@ export function ContactsPage() {
                       type="button"
                       disabled={testingId === contact.id}
                       onClick={() => void handleSendTestAlert(contact)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-white px-3.5 text-xs font-semibold text-[#171C26] transition-colors hover:bg-[#E6F4F1]/50 disabled:opacity-50"
+                      className="btn-secondary min-h-[38px] px-3.5 text-xs disabled:opacity-50"
                     >
                       {testingId === contact.id ? (
                         <Loader2
@@ -492,7 +488,7 @@ export function ContactsPage() {
                         <button
                           type="button"
                           onClick={() => openEditSheet(contact)}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-white px-3 text-xs font-semibold text-[#171C26] transition-colors hover:bg-[#F8F7F4]"
+                          className="btn-secondary min-h-[38px] px-3.5 text-xs"
                         >
                           <Edit3 className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" aria-hidden="true" />
                           <span>Edit</span>
@@ -500,7 +496,7 @@ export function ContactsPage() {
                         <button
                           type="button"
                           onClick={() => setRemoveTarget(contact)}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/50 px-3 text-xs font-semibold text-rose-800 transition-colors hover:bg-rose-100"
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                         >
                           <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>Remove</span>

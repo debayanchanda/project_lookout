@@ -1036,7 +1036,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
         }}
         onTakeControl={() => navigate('/try')}
         onPlayback={(playing,action)=>{setTourPlaying(playing);if(playing && action==="watch") void videoRef.current?.play().catch(e=>setSourceError(String(e)));else videoRef.current?.pause();}}>
-      <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Link
@@ -1046,19 +1046,18 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               <LookoutMark tiled />
               <h1 className="section-title">Lookout Sandbox</h1>
             </Link>
-
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/demo"
-              className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E5E1D8] bg-[#F5F7F9] px-3.5 text-xs font-semibold text-[#171C26] hover:bg-[#F1EFE9] sm:text-sm"
+              className="btn-secondary min-h-[40px] px-4 text-xs sm:text-sm"
             >
               Demo
             </Link>
             <Link
               to="/hub"
-              className="inline-flex min-h-[44px] items-center rounded-full border border-[#E5E1D8] px-4 text-xs font-semibold text-[#171C26] hover:bg-[#F1EFE9] sm:text-sm"
+              className="btn-primary min-h-[40px] px-4 text-xs sm:text-sm"
             >
               Open Hub
             </Link>
@@ -1066,38 +1065,32 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
-        <section aria-label="AI setup" className="rounded-2xl border border-[#E5E1D8] bg-white p-4">
-          <h2 className="mb-3 text-base font-semibold">1. Choose your AI mode</h2>
-          <TelemetryBar modeOnly counters={counters} strictLocal={strictLocal} onToggleStrictLocal={setStrictLocal}/>
-          <p className="mt-3 text-sm text-slate-600">{strictLocal ? 'Vision and AI review stay on this device. Cloud AI is off.' : 'Vision detects movement, on-device AI reviews it first, and cloud helps when that review is uncertain or disagrees. Cloud review can use sampled images from the recent two minutes.'}</p>
-        </section>
-        {/* Input source */}
+      <main className="mx-auto max-w-[1600px] space-y-4 px-4 py-4 sm:px-6 lg:px-8">
+        {/* Compact unified setup strip (AI mode + video source + clip position) */}
         <section
           aria-label="Sandbox source and simulated clock controls"
-          className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs"
+          className="surface-card p-3.5 sm:p-4"
         >
-          <h2 className="mb-3 text-base font-semibold">2. Choose an input source</h2>
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3.5 xl:flex-row xl:items-center xl:justify-between">
             {/* Source Picker */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div
                 role="tablist"
                 aria-label="Video source"
-                className="inline-flex max-w-full flex-wrap rounded-3xl border border-[#E5E1D8] bg-[#F1EFE9] p-1"
+                className="inline-flex max-w-full flex-wrap rounded-full border border-[#E5E1D8] bg-[#F1EFE9] p-1"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={sourceTab === 'clip'}
                   onClick={() => setSourceTab('clip')}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
                     sourceTab === 'clip'
                       ? 'bg-[#0F766E] text-white'
                       : 'text-[#525D70] hover:text-[#171C26]'
                   }`}
                 >
-                  <Film className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Film className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Demo clips</span>
                 </button>
                 <button
@@ -1105,13 +1098,13 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                   role="tab"
                   aria-selected={sourceTab === 'webcam'}
                   onClick={() => setSourceTab('webcam')}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
                     sourceTab === 'webcam'
                       ? 'bg-[#0F766E] text-white'
                       : 'text-[#525D70] hover:text-[#171C26]'
                   }`}
                 >
-                  <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Webcam</span>
                 </button>
                 <button
@@ -1122,13 +1115,13 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                     setSourceTab('upload');
                     fileInputRef.current?.click();
                   }}
-                  className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3 text-xs font-semibold sm:text-sm ${
                     sourceTab === 'upload'
                       ? 'bg-[#0F766E] text-white'
                       : 'text-[#525D70] hover:text-[#171C26]'
                   }`}
                 >
-                  <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <Upload className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Upload clip</span>
                 </button>
               </div>
@@ -1162,7 +1155,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                       setSelectedClipId(e.target.value);
                       setRunNonce((n) => n + 1);
                     }}
-                    className="min-h-[44px] rounded-xl border border-[#E5E1D8] bg-[#F5F7F9] px-3.5 text-sm font-medium text-[#171C26]"
+                    className="min-h-[40px] rounded-full border border-[#E5E1D8] bg-[#F8F7F4] px-3.5 text-xs font-semibold text-[#171C26] sm:text-sm"
                   >
                     {DEMO_CLIPS.map((clip) => (
                       <option key={clip.id} value={clip.id}>
@@ -1173,7 +1166,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                   <button
                     type="button"
                     onClick={() => { setSnapshot(null); setRecentEvents([]); setTraceEntries([]); sceneStartedAtRef.current = Date.now(); setRunNonce(n => n + 1); }}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-white px-3 text-xs font-semibold text-[#171C26] hover:bg-[#F5F7F9]"
+                    className="btn-secondary min-h-[40px] px-3 text-xs"
                   >
                     <RotateCcw className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
                     <span>Replay</span>
@@ -1182,32 +1175,49 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
               )}
 
               {sourceTab === 'webcam' && <div className="flex flex-wrap items-center gap-2">
-                <label className="text-sm">Connected camera <select aria-label="Connected camera" value={cameraId} onChange={e => setCameraId(e.target.value)} className="ml-2 rounded-lg border p-3"><option value="">Default camera</option>{cameras.filter(c => c.deviceId).map((c,i) => <option key={c.deviceId} value={c.deviceId}>{c.label || `Camera ${i+1}`}</option>)}</select></label>
-                <button onClick={() => void refreshCameras()} className="rounded-lg border px-3 py-3 text-sm">Refresh cameras</button>
-                <p className="w-full text-xs text-slate-500">Connect a USB webcam, allow camera access, then select it here.</p>{cameraError && <p role="status">{cameraError}</p>}
+                <label className="text-xs font-semibold text-[#171C26]">Connected camera <select aria-label="Connected camera" value={cameraId} onChange={e => setCameraId(e.target.value)} className="ml-1.5 min-h-[40px] rounded-full border border-[#E5E1D8] bg-[#F8F7F4] px-3 text-xs"><option value="">Default camera</option>{cameras.filter(c => c.deviceId).map((c,i) => <option key={c.deviceId} value={c.deviceId}>{c.label || `Camera ${i+1}`}</option>)}</select></label>
+                <button type="button" onClick={() => void refreshCameras()} className="btn-secondary min-h-[40px] px-3 text-xs">Refresh cameras</button>
+                {cameraError && <p role="status" className="text-xs text-rose-700">{cameraError}</p>}
               </div>}
               {sourceTab === 'upload' && (
                 <div className="flex min-w-0 flex-wrap items-center gap-2"><button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#E5E1D8] bg-[#F5F7F9] px-3.5 text-xs font-semibold text-[#171C26]"
+                  className="btn-secondary min-h-[40px] px-3.5 text-xs"
                 >
-                  <Video className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+                  <Video className="h-3.5 w-3.5 text-[#0F766E]" aria-hidden="true" />
                   <span className="max-w-[220px] truncate">{uploadedFile ? uploadedFile.name : 'Choose MP4 / WebM file'}</span>
                 </button>
-                {uploadedFile && <button type="button" onClick={() => {setRecentEvents([]);setSnapshot(null);setRunNonce(n=>n+1);}} className="rounded-lg border border-slate-300 px-3 py-3 text-xs font-semibold">Replay upload</button>}</div>
+                {uploadedFile && <button type="button" onClick={() => {setRecentEvents([]);setSnapshot(null);setRunNonce(n=>n+1);}} className="btn-secondary min-h-[40px] px-3 text-xs">Replay upload</button>}</div>
               )}
             </div>
 
-            <div className="flex items-center gap-4"><div><p className="text-xs text-slate-500">{sourceTab === "webcam" ? "Camera elapsed" : "Clip position"}</p><p className="font-mono text-xl font-semibold text-teal-900">{clipTime(clipSeconds)}{sourceTab !== "webcam" && <span className="text-sm text-slate-400"> / {clipTime(clipDuration)}</span>}</p></div><details className="text-xs text-slate-500"><summary className="cursor-pointer">Test time-based rules</summary><label>Clip starts at <input aria-label="Custom simulated time" type="time" value={simTimeHHMM} onChange={e=>setSimTimeHHMM(e.target.value || "12:00")} className="mt-2 rounded border p-2"/></label><p className="mt-2 max-w-48">Only for scheduled-rule testing. Playback and incident replay use clip time.</p></details></div>
+            {/* Right: AI mode toggle + Clip time */}
+            <div className="flex flex-wrap items-center justify-between gap-3 xl:justify-end">
+              <div aria-label="AI setup">
+                <TelemetryBar modeOnly counters={counters} strictLocal={strictLocal} onToggleStrictLocal={setStrictLocal}/>
+              </div>
+              <span className="hidden h-5 w-px bg-[#E5E1D8] sm:block" aria-hidden="true" />
+              <div className="flex items-center gap-3">
+                <div>
+                  <p className="font-mono text-base font-bold tabular-nums text-[#0D5F59]">
+                    {clipTime(clipSeconds)}
+                    {sourceTab !== "webcam" && <span className="text-xs font-medium text-[#525D70]"> / {clipTime(clipDuration)}</span>}
+                  </p>
+                </div>
+                <details className="relative text-xs text-[#525D70]">
+                  <summary className="cursor-pointer font-medium hover:text-[#171C26]">Sim clock</summary>
+                  <div className="absolute right-0 z-30 mt-2 w-56 rounded-2xl border border-[#E5E1D8] bg-white p-3 shadow-lg">
+                    <label className="block font-semibold text-[#171C26]">
+                      Clip starts at
+                      <input aria-label="Custom simulated time" type="time" value={simTimeHHMM} onChange={e=>setSimTimeHHMM(e.target.value || "12:00")} className="mt-1.5 w-full rounded-xl border border-[#E5E1D8] p-2 font-mono text-xs"/>
+                    </label>
+                    <p className="mt-2 text-[11px] leading-relaxed text-[#525D70]">For testing time-based rules only.</p>
+                  </div>
+                </details>
+              </div>
+            </div>
           </div>
-
-          {sourceTab === 'clip' && (
-            <p className="mt-2.5 text-xs text-[#525D70]">
-              <strong className="font-semibold text-[#171C26]">{activeClip.label}:</strong>{' '}
-              {activeClip.description}
-            </p>
-          )}
         </section>
 
         {incidentNotice && <IncidentNotice key={incidentNotice.id} title={incidentNotice.title} detail={incidentNotice.detail} preview persistent={guidedMode} onDismiss={()=>setIncidentNotice(null)} onOpen={()=>{setPreviewId(incidentNotice.id);setIncidentNotice(null);}}/>}

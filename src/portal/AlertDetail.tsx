@@ -424,11 +424,11 @@ export function AlertDetail() {
           <button
             type="button"
             onClick={() => setAckOpen(true)}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-5 text-sm font-semibold transition-colors ${
+            className={
               alert.status === 'open'
-                ? 'bg-[#0F766E] text-white hover:bg-[#0D5F59]'
-                : 'border border-[#E5E1D8] bg-[#F8F7F4] text-[#171C26] hover:bg-[#F1EFE9]'
-            }`}
+                ? 'btn-primary px-5 text-sm'
+                : 'btn-secondary px-4 text-sm'
+            }
           >
             <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
@@ -442,11 +442,32 @@ export function AlertDetail() {
         </div>
       </section>
 
-      <section className="rounded-2xl bg-[#e5eee7] p-5"><h2 className="text-lg font-semibold">What happens next?</h2><p className="mt-2 text-sm text-slate-600">Check on the person directly. Acknowledge to let family know who is responding and stop repeat alerts. Recovery still needs to be confirmed.</p><Link to={"/home/"+routeHomeId+"/timeline?focusAsk=1"} className="mt-4 inline-flex rounded-full bg-[#302544] px-4 py-3 text-sm font-semibold text-white">Open timeline &amp; Ask →</Link><p className="mt-4 text-sm">Latest hub status: {hubOffline ? "Offline — current condition unknown" : hubStatus?.state ?? "Not available"}</p><p className="mt-2 text-xs text-slate-500">The snapshot below is from the incident. Remote video replay and live camera viewing are not available in this portal.</p></section>
+      {/* Next steps */}
+      <section className="surface-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h2 className="section-title text-[#171C26]">What happens next</h2>
+          <p className="max-w-xl text-sm leading-relaxed text-[#525D70]">
+            Check on the person directly. Acknowledging notifies family and stops repeat alerts.
+          </p>
+          <p className="text-xs text-[#525D70]">
+            Hub status:{' '}
+            <strong className="font-semibold text-[#171C26]">
+              {hubOffline ? 'Offline — current condition unknown' : hubStatus?.state ?? 'Not available'}
+            </strong>
+          </p>
+        </div>
+        <Link
+          to={`/home/${routeHomeId}/timeline?focusAsk=1`}
+          className="btn-secondary shrink-0 px-4 text-sm text-[#0F766E]"
+        >
+          Open timeline &amp; Ask
+        </Link>
+      </section>
+
       {/* Alert Snapshot Image Section */}
       <section
         aria-label="Alert photo"
-        className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs"
+        className="surface-card p-5"
       >
         <h2 className="section-title text-[#171C26]">
           Alert snapshot

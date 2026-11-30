@@ -9,7 +9,6 @@ import {
   Loader2,
   Monitor,
   Plus,
-  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import type { HomeDoc, Role } from '@contract/types';
@@ -380,52 +379,48 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
         </header>
       )}
 
-      <main className="mx-auto max-w-2xl px-4 py-6 sm:px-6 sm:py-10">
-        <div className="rounded-2xl border border-[#E5E1D8] bg-white p-5 sm:p-8">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#99D5C9] bg-[#E6F4F1] text-[#0F766E]">
-            <Monitor className="h-6 w-6" aria-hidden="true" />
-          </div>
-
-          <h1 className="mt-4 page-title text-[#171C26]">
+      <main className="mx-auto max-w-xl px-4 py-8 sm:px-6 sm:py-12">
+        <div className="surface-card p-6 sm:p-8">
+          <h1 className="page-title text-[#171C26]">
             Pair your Home Hub
           </h1>
-          <p className="mt-2 text-sm leading-relaxed text-[#525D70]">
-            Connect this computer to your home so it can monitor the room and send alerts.
+          <p className="page-intro text-[#525D70]">
+            Connect this computer to monitor the room and send alerts.
           </p>
 
           {/* Option Switcher */}
           <div
             role="tablist"
             aria-label="Home Hub pairing options"
-            className="mt-6 grid grid-cols-2 gap-2 rounded-2xl border border-[#E5E1D8] bg-[#F1EFE9] p-1"
+            className="mt-6 grid grid-cols-2 gap-1.5 rounded-full border border-[#E5E1D8] bg-[#F1EFE9] p-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'code'}
               onClick={() => setMode('code')}
-              className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors ${
+              className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold transition-colors ${
                 mode === 'code'
-                  ? 'bg-[#0F766E] text-white shadow-xs'
+                  ? 'bg-white text-[#0D5F59] shadow-xs'
                   : 'text-[#525D70] hover:text-[#171C26]'
               }`}
             >
               <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Enter pairing code</span>
+              <span>Pairing code</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={mode === 'google'}
               onClick={() => setMode('google')}
-              className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors ${
+              className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold transition-colors ${
                 mode === 'google'
-                  ? 'bg-[#0F766E] text-white shadow-xs'
+                  ? 'bg-white text-[#0D5F59] shadow-xs'
                   : 'text-[#525D70] hover:text-[#171C26]'
               }`}
             >
               <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Sign in with Google</span>
+              <span>Google sign-in</span>
             </button>
           </div>
 
@@ -496,7 +491,7 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
               <button
                 type="submit"
                 disabled={claiming || fullCode.length !== 6}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0F766E] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
+                className="btn-primary min-h-[48px] w-full px-6 text-sm disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {claiming ? (
                   <>
@@ -526,7 +521,7 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
                     type="button"
                     disabled={googleBusy}
                     onClick={() => void handleGoogleSignIn()}
-                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0F766E] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-60"
+                    className="btn-primary min-h-[48px] w-full px-6 text-sm disabled:opacity-60"
                   >
                     {googleBusy ? (
                       <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
@@ -653,36 +648,32 @@ export function PairPage({ embedded = false, onPaired }: PairPageProps = {}) {
           )}
 
           {/* Immediate Local Testing with Demo Home */}
-          <div className="mt-7 border-t border-[#E5E1D8] pt-6">
-            <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#99D5C9] bg-[#E6F4F1]/60 p-4 sm:flex-row sm:items-center">
-              <div>
-                <p className="flex items-center gap-1.5 text-sm font-semibold text-[#171C26]">
-                  <Sparkles className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-                  <span>Want to test immediately?</span>
-                </p>
-                <p className="mt-0.5 text-xs text-[#525D70]">
-                  Launch the full Home Hub with pre-seeded zones, rules, and demo clips without
-                  pairing.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={startingDemo}
-                onClick={() => void handleRunDemoHub()}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#0F766E] bg-white px-4 text-xs font-semibold text-[#0F766E] transition-colors hover:bg-[#0F766E] hover:text-white disabled:opacity-60 sm:text-sm"
-              >
-                {startingDemo ? (
-                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
-                ) : (
-                  <Monitor className="h-4 w-4 shrink-0" aria-hidden="true" />
-                )}
-                <span>Run Hub with Demo Home</span>
-              </button>
+          <div className="mt-7 flex flex-col items-start justify-between gap-3 border-t border-[#E5E1D8] pt-6 sm:flex-row sm:items-center">
+            <div>
+              <p className="text-sm font-semibold text-[#171C26]">
+                Just testing?
+              </p>
+              <p className="mt-0.5 text-xs text-[#525D70]">
+                Run the Hub with demo clips without pairing.
+              </p>
             </div>
+            <button
+              type="button"
+              disabled={startingDemo}
+              onClick={() => void handleRunDemoHub()}
+              className="btn-secondary shrink-0 px-4 text-xs sm:text-sm disabled:opacity-60"
+            >
+              {startingDemo ? (
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <Monitor className="h-4 w-4 shrink-0 text-[#0F766E]" aria-hidden="true" />
+              )}
+              <span>Run Hub with Demo Home</span>
+            </button>
           </div>
         </div>
 
-        <div className="mt-5">
+        <div className="mt-6">
           <Disclaimer compact />
         </div>
       </main>
