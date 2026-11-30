@@ -340,6 +340,7 @@ export function HubPage() {
   });
   const [preparingAi, setPreparingAi] = useState(false);
   const [aiPrepProgress, setAiPrepProgress] = useState<number | null>(null);
+  const [aiPrepMessage, setAiPrepMessage] = useState<string | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [wakeLockUnsupported, setWakeLockUnsupported] = useState(false);
   const [posePreloading, setPosePreloading] = useState(false);
@@ -1070,14 +1071,24 @@ export function HubPage() {
   const handlePrepareOnDeviceAi = async () => {
     setPreparingAi(true);
     setAiPrepProgress(0);
+    setAiPrepMessage(null);
     try {
       const updated = await prepareOnDeviceModel(ai, (progress) => {
         const pct = progress <= 1 ? Math.round(progress * 100) : Math.round(progress);
         setAiPrepProgress(Math.max(0, Math.min(100, pct)));
       });
       setAiAvailability(updated);
-      setAiPrepProgress(100);
+      if (updated.text !== 'ready') {
+        setAiPrepMessage(
+          'On-device Gemini Nano could not be activated in this browser (Chrome requires Gemini Nano flags and ~22 GB free space). Cloud AI will be used automatically.',
+        );
+      }
+    } catch {
+      setAiPrepMessage(
+        'On-device Gemini Nano could not be prepared right now. Cloud AI will be used automatically.',
+      );
     } finally {
+      setAiPrepProgress(null);
       setPreparingAi(false);
     }
   };
@@ -1584,7 +1595,7 @@ export function HubPage() {
                 )}
               </div>
 
-              {aiPrepProgress !== null && (
+              {preparingAi && aiPrepProgress !== null && (
                 <div>
                   <div className="mb-1 flex justify-between text-xs text-[#525D70]">
                     <span>Downloading on-device model…</span>
@@ -1597,6 +1608,12 @@ export function HubPage() {
                     />
                   </div>
                 </div>
+              )}
+
+              {!preparingAi && aiPrepMessage && aiAvailability.text !== 'ready' && (
+                <p className="rounded-lg bg-[#F7F6F2] px-3 py-2 text-xs text-[#525D70]">
+                  {aiPrepMessage}
+                </p>
               )}
             </div>
 
