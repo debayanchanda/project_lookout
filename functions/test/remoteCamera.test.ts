@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   authorizeCameraViewer,
   authorizeCameraHub,
+  fetchCloudflareIceServers,
   makeCameraIceServers,
   type CameraViewAccess,
   type CameraViewSession,
@@ -135,5 +136,62 @@ describe('remote camera ICE credentials', () => {
       expect(() => makeCameraIceServers(turn, 'session-1', 'viewer', now + 60_000))
         .toThrow(expect.objectContaining({ code: 'failed-precondition' }));
     }
+  });
+
+  it('fetches short-lived Cloudflare TURN credentials with clamped TTL', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      iceServers: [
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        {
+          urls: [
+            'turn:turn.cloudflare.com:3478?transport=udp',
+            'turns:turn.cloudflare.com:443?transport=tcp',
+          ],
+          username: 'cf-user',
+          credential: 'cf-pass',
+        },
+      ],
+    }), { status: 201 }));
+
+    const result = await fetchCloudflareIceServers(
+      { keyId: 'abcdef123456', apiToken: 'cf-secret-token' },
+      300,
+      fetchMock,
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://rtc.live.cloudflare.com/v1/turn/keys/abcdef123456/credentials/generate-ice-servers',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer cf-secret-token' }),
+        body: JSON.stringify({ ttl: 300 }),
+      }),
+    );
+    expect(result).toEqual([
+      { urls: ['stun:stun.cloudflare.com:3478'] },
+      {
+        urls: [
+          'turn:turn.cloudflare.com:3478?transport=udp',
+          'turns:turn.cloudflare.com:443?transport=tcp',
+        ],
+        username: 'cf-user',
+        credential: 'cf-pass',
+      },
+    ]);
+  });
+
+  it('fails closed when Cloudflare TURN is misconfigured or returns an invalid response', async () => {
+    await expect(fetchCloudflareIceServers({ keyId: 'bad', apiToken: 'tok' }, 300))
+      .rejects.toMatchObject({ code: 'failed-precondition' });
+
+    const errorFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response('Unauthorized', { status: 401 }));
+    await expect(fetchCloudflareIceServers({ keyId: 'abcdef123456', apiToken: 'tok' }, 300, errorFetch))
+      .rejects.toMatchObject({ code: 'failed-precondition' });
+
+    const stunOnlyFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
+      iceServers: [{ urls: ['stun:stun.cloudflare.com:3478'] }],
+    }), { status: 201 }));
+    await expect(fetchCloudflareIceServers({ keyId: 'abcdef123456', apiToken: 'tok' }, 300, stunOnlyFetch))
+      .rejects.toMatchObject({ code: 'failed-precondition' });
   });
 });

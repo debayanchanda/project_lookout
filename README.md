@@ -167,11 +167,17 @@ alert area** label only for zones that cover the same physical space.
 
 Owners can enable **Remote live camera access** in the web portal's Privacy
 settings. The browser Hub must be running and monitoring the requested camera.
-For cellular and restrictive networks, configure a reachable coturn-compatible
-relay before deploying Functions. Set `ENABLE_REMOTE_CAMERA_TURN=true` and
-`REMOTE_CAMERA_TURN_URLS` to the relay URLs, and provision
-`REMOTE_CAMERA_TURN_SECRET` in Firebase Secret Manager with the relay's shared
-secret. Deploy the updated Firestore rules, indexes, and callable Functions.
+For cellular and restrictive networks, configure a reachable TURN relay before
+deploying Functions:
+- **Cloudflare Calls TURN (recommended):** Set `ENABLE_REMOTE_CAMERA_TURN=true`
+  and `CLOUDFLARE_TURN_KEY_ID` in `functions/.env.project-lookout-11c52`, and
+  provision `CLOUDFLARE_TURN_API_TOKEN` in Firebase Secret Manager.
+- **Self-hosted coturn:** Set `ENABLE_REMOTE_CAMERA_TURN=true` and
+  `REMOTE_CAMERA_TURN_URLS` to the relay URLs, and provision
+  `REMOTE_CAMERA_TURN_SECRET` in Firebase Secret Manager with the relay's shared
+  secret.
+
+Deploy the updated Firestore rules, indexes, and callable Functions.
 The `cameraViews.expiresAt` TTL policy cleans up expired signaling documents.
 Media sessions enforce expiry independently of TTL. Keep go2rtc's HTTP API
 and camera RTSP ports on the LAN.
@@ -180,8 +186,8 @@ and camera RTSP ports on the LAN.
 ```bash
 npm run build
 npx firebase-tools@15.37.0 deploy --only hosting,firestore,storage,remoteconfig --project project-lookout-11c52
-# Deploy the initial push-only backend:
-npx firebase-tools@15.37.0 deploy --only functions:createHome,functions:createDemoHome,functions:createPairingCode,functions:claimPairingCode,functions:applyPrivacyMode,functions:uploadAlertImage,functions:onAlertWrite,functions:escalationTick,functions:hubWatchdog,functions:sendTestAlert,functions:removeMember,functions:deleteHome,functions:cleanupDemoHomes,functions:reserveAiBudget,functions:onNoteWrite --project project-lookout-11c52
+# Deploy the active push-only + remote-camera backend:
+npx firebase-tools@15.37.0 deploy --only functions:createHome,functions:createDemoHome,functions:createPairingCode,functions:claimPairingCode,functions:applyPrivacyMode,functions:uploadAlertImage,functions:onAlertWrite,functions:escalationTick,functions:hubWatchdog,functions:sendTestAlert,functions:removeMember,functions:deleteHome,functions:cleanupDemoHomes,functions:reserveAiBudget,functions:onNoteWrite,functions:openRemoteCameraView,functions:getRemoteCameraIce --project project-lookout-11c52
 ```
 
 ### First live version (2026-11-29)

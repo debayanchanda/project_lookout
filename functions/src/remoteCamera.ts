@@ -22,6 +22,7 @@ import {
   authorizeCameraHub,
   authorizeCameraViewer,
   CAMERA_VIEW_SESSION_MS,
+  fetchCloudflareIceServers,
   makeCameraIceServers,
   type CameraViewAccess,
   type CameraViewSession,
@@ -29,8 +30,16 @@ import {
 import type { HomeDoc, MemberDoc } from './types';
 
 const turnEnabled = process.env.ENABLE_REMOTE_CAMERA_TURN === 'true';
-const turnSecret = turnEnabled ? defineSecret('REMOTE_CAMERA_TURN_SECRET') : undefined;
-const callableOptions = { ...CALLABLE_OPTS, secrets: turnSecret ? [turnSecret] : [] };
+const cloudflareTurnKeyId = process.env.CLOUDFLARE_TURN_KEY_ID?.trim() ?? '';
+const useCloudflareTurn = turnEnabled && cloudflareTurnKeyId.length > 0;
+const turnSecret = turnEnabled && !useCloudflareTurn ? defineSecret('REMOTE_CAMERA_TURN_SECRET') : undefined;
+const cloudflareTurnApiToken = useCloudflareTurn ? defineSecret('CLOUDFLARE_TURN_API_TOKEN') : undefined;
+const callableOptions = {
+  ...CALLABLE_OPTS,
+  secrets: [turnSecret, cloudflareTurnApiToken].filter(
+    (s): s is ReturnType<typeof defineSecret> => Boolean(s),
+  ),
+};
 
 function requireUid(auth: AuthContext | null): string {
   if (!auth) throw new AppError('unauthenticated', 'Sign in to view a camera.');
@@ -78,7 +87,16 @@ async function loadCameraAccess(
   };
 }
 
-function iceServers(sessionId: string, endpoint: 'viewer' | 'hub', expiresAt: number) {
+async function resolveIceServers(sessionId: string, endpoint: 'viewer' | 'hub', expiresAt: number) {
+  if (useCloudflareTurn) {
+    return fetchCloudflareIceServers(
+      {
+        keyId: cloudflareTurnKeyId,
+        apiToken: readSecretSafely(cloudflareTurnApiToken, 'CLOUDFLARE_TURN_API_TOKEN'),
+      },
+      (expiresAt - Date.now()) / 1000,
+    );
+  }
   return makeCameraIceServers({
     turnEnabled,
     turnUrls: process.env.REMOTE_CAMERA_TURN_URLS,
@@ -100,21 +118,28 @@ export const openRemoteCameraView = onCall<{ homeId?: unknown; cameraId?: unknow
       const home = db.collection('homes').doc(homeId);
       const session = home.collection('cameraViews').doc();
 
-      return await db.runTransaction(async (tx) => {
+      const { expiresAt } = await db.runTransaction(async (tx) => {
         const access = await loadCameraAccess(tx, home, viewerUid, cameraId);
         const now = Date.now();
         const hub = authorizeCameraViewer(access, now, HUB_OFFLINE_THRESHOLD_MS);
-        const expiresAt = now + CAMERA_VIEW_SESSION_MS;
-        const servers = iceServers(session.id, 'viewer', expiresAt);
+        const expiresAtMs = now + CAMERA_VIEW_SESSION_MS;
         tx.create(session, {
           viewerUid,
           cameraId,
           ...hub,
-          expiresAt: Timestamp.fromMillis(expiresAt),
+          expiresAt: Timestamp.fromMillis(expiresAtMs),
           closed: false,
         });
-        return { sessionId: session.id, expiresAt, iceServers: servers };
+        return { expiresAt: expiresAtMs };
       });
+
+      try {
+        const servers = await resolveIceServers(session.id, 'viewer', expiresAt);
+        return { sessionId: session.id, expiresAt, iceServers: servers };
+      } catch (error) {
+        await session.update({ closed: true }).catch(() => {});
+        throw error;
+      }
     } catch (error) {
       throw mapToHttpsError(error);
     }
@@ -134,15 +159,16 @@ export const getRemoteCameraIce = onCall<{ homeId?: unknown; sessionId?: unknown
       const home = db.collection('homes').doc(homeId);
       const ref = home.collection('cameraViews').doc(sessionId);
 
-      return await db.runTransaction(async (tx) => {
+      const expiresAt = await db.runTransaction(async (tx) => {
         const view = (await tx.get(ref)).data() as CameraViewSession | undefined;
         if (!view || view.hubUid !== hubUid) {
           throw new AppError('permission-denied', 'This Hub cannot serve the requested view.');
         }
         const access = await loadCameraAccess(tx, home, view.viewerUid, view.cameraId);
-        const expiresAt = authorizeCameraHub(access, view, hubUid, Date.now(), HUB_OFFLINE_THRESHOLD_MS);
-        return { expiresAt, iceServers: iceServers(sessionId, 'hub', expiresAt) };
+        return authorizeCameraHub(access, view, hubUid, Date.now(), HUB_OFFLINE_THRESHOLD_MS);
       });
+
+      return { expiresAt, iceServers: await resolveIceServers(sessionId, 'hub', expiresAt) };
     } catch (error) {
       throw mapToHttpsError(error);
     }
