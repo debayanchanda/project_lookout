@@ -679,6 +679,113 @@ describe('Hub Pipeline', () => {
     })();
     expect(storedAlerts.some((a) => a.type === 'rule' && a.matchedRuleIds?.includes('rule-stove'))).toBe(true);
   });
+
+  it('ignores tracks whose hip center lies inside an ignore zone across detectors and notes', async () => {
+    const repos = createMemoryRepos();
+    const { clock } = makeFakeClock(0, 1_764_410_000_000);
+    const privacy = createPrivacyController(null, clock);
+    const router = makeFakeRouter();
+    const alerts = createAlertService({
+      repos,
+      homeId: HOME_ID,
+      getSettings: () => ({ cloudFramesAllowed: false, alertImagesEnabled: false, strictLocal: true }),
+      privacy,
+      clock,
+      notifyBrowser: false,
+    });
+    const noteWriter = new NoteWriter({ repos, homeId: HOME_ID, clock });
+    const events: string[] = [];
+
+    // Full-frame ignore zone covering the TV/person in the help_gesture fixture
+    const ignoreZones: Zone[] = [
+      { id: 'z-tv', name: 'TV screen', type: 'ignore', points: [[0, 0], [1, 0], [1, 1], [0, 1]] },
+    ];
+
+    const pipeline = createPipeline({
+      clock,
+      source: replayFixture('help_hold'),
+      router,
+      alerts,
+      noteWriter,
+      repos,
+      config: CONFIG_DEFAULTS,
+      homeId: HOME_ID,
+      getZones: () => ignoreZones,
+      getPolicy: () => DEFAULT_POLICY,
+      privacy,
+      onEvent: (ev) => events.push(ev.type),
+    });
+
+    await pipeline.start();
+
+    expect(events).not.toContain('person_arrived');
+    expect(events).not.toContain('help_gesture');
+    let storedAlerts: WithId<AlertDoc>[] = [];
+    repos.alerts.watch(HOME_ID, (list) => { storedAlerts = list; })();
+    expect(storedAlerts).toHaveLength(0);
+  });
+
+  it('stall watchdog marks coverage offline with fps=0 when frames stop arriving', async () => {
+    vi.useFakeTimers();
+    try {
+      const repos = createMemoryRepos();
+      const { clock, setNow } = makeFakeClock(0, 1_764_410_000_000);
+      const privacy = createPrivacyController(null, clock);
+      const router = makeFakeRouter();
+      const alerts = createAlertService({
+        repos,
+        homeId: HOME_ID,
+        getSettings: () => ({ cloudFramesAllowed: false, alertImagesEnabled: false, strictLocal: true }),
+        privacy,
+        clock,
+        notifyBrowser: false,
+      });
+      const noteWriter = new NoteWriter({ repos, homeId: HOME_ID, clock });
+
+      let releaseStream!: () => void;
+      const stalledSource: AsyncIterable<PoseFrame> = {
+        async *[Symbol.asyncIterator]() {
+          yield { t: 1000, poses: [], meanLuma: 120 };
+          await new Promise<void>((resolve) => { releaseStream = resolve; });
+        },
+      };
+
+      const snapshots: Array<{ state: string; fps: number }> = [];
+      const pipeline = createPipeline({
+        clock,
+        source: stalledSource,
+        router,
+        alerts,
+        noteWriter,
+        repos,
+        config: CONFIG_DEFAULTS,
+        homeId: HOME_ID,
+        watchdogIntervalMs: 1000,
+        getZones: () => [],
+        getPolicy: () => DEFAULT_POLICY,
+        privacy,
+        onSnapshot: (snap) => snapshots.push({ state: snap.coverage.state, fps: snap.fps }),
+      });
+
+      setNow(1000);
+      const runPromise = pipeline.start();
+      await flushMicrotasks();
+
+      // Advance clock & timers 6 seconds without any new frames
+      setNow(7000);
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(pipeline.getSnapshot().coverage.state).toBe('offline');
+      expect(pipeline.getSnapshot().fps).toBe(0);
+      expect(snapshots.some((s) => s.state === 'offline' && s.fps === 0)).toBe(true);
+
+      pipeline.stop();
+      releaseStream();
+      await runPromise;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Hub utilities (leader, wakeLock, heartbeat)', () => {

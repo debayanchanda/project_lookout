@@ -146,7 +146,7 @@ export async function detectRoomZones(params: {
   snapshotDataUrl: string;
   cloudModel?: string;
 }): Promise<DetectZonesResult> {
-  const { aiInstance, snapshotDataUrl, cloudModel = 'gemini-2.5-flash' } = params;
+  const { aiInstance, snapshotDataUrl, cloudModel = 'gemini-3.8-flash' } = params;
   if (!aiInstance) {
     throw new Error('Firebase AI is not configured in this session.');
   }

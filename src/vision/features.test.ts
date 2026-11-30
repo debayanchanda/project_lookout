@@ -188,4 +188,34 @@ describe('computeFeatures', () => {
     expect(ctx).toContain('motion 0.00');
     expect(ctx).toContain('zone: kitchen');
   });
+
+  it('accounts for frame aspectRatio in torsoAngle and aspect (16:9 landscape and 9:16 portrait)', () => {
+    // 16:9 landscape: real 60-degree tilt from vertical (dx_px / dy_px = tan(60°) ≈ 1.732)
+    // In normalized coords, dx_norm = dy_norm * tan(60°) / (16/9)
+    const dy = 0.2;
+    const landscapePts = makeUprightPose(0.5, 0.7);
+    const dxLand = (dy * Math.tan((60 * Math.PI) / 180)) / (16 / 9);
+    landscapePts[POSE_LM.LEFT_SHOULDER] = { x: 0.5 + dxLand - 0.01, y: 0.7 - dy, visibility: 0.95 };
+    landscapePts[POSE_LM.RIGHT_SHOULDER] = { x: 0.5 + dxLand + 0.01, y: 0.7 - dy, visibility: 0.95 };
+    landscapePts[POSE_LM.LEFT_HIP] = { x: 0.49, y: 0.7, visibility: 0.95 };
+    landscapePts[POSE_LM.RIGHT_HIP] = { x: 0.51, y: 0.7, visibility: 0.95 };
+    const landFeat = computeFeatures(makeTrackFromPose('land', 0, landscapePts), [], {
+      aspectRatio: 16 / 9,
+    });
+    expect(landFeat.torsoAngle).toBeCloseTo(60, 0);
+    expect(landFeat.low).toBe(true);
+
+    // 9:16 portrait: real 40-degree lean from vertical (should NOT exceed 55° low threshold)
+    const portraitPts = makeUprightPose(0.5, 0.7);
+    const dxPort = (dy * Math.tan((40 * Math.PI) / 180)) / (9 / 16);
+    portraitPts[POSE_LM.LEFT_SHOULDER] = { x: 0.5 + dxPort - 0.01, y: 0.7 - dy, visibility: 0.95 };
+    portraitPts[POSE_LM.RIGHT_SHOULDER] = { x: 0.5 + dxPort + 0.01, y: 0.7 - dy, visibility: 0.95 };
+    portraitPts[POSE_LM.LEFT_HIP] = { x: 0.49, y: 0.7, visibility: 0.95 };
+    portraitPts[POSE_LM.RIGHT_HIP] = { x: 0.51, y: 0.7, visibility: 0.95 };
+    const portFeat = computeFeatures(makeTrackFromPose('port', 0, portraitPts), [], {
+      aspectRatio: 9 / 16,
+    });
+    expect(portFeat.torsoAngle).toBeCloseTo(40, 0);
+    expect(portFeat.low).toBe(false);
+  });
 });

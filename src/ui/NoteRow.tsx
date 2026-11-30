@@ -158,6 +158,8 @@ export function NoteRow({
   const concern = CONCERN_CONFIG[note.concern];
   const ConcernIcon = concern.Icon;
 
+  const showTrack = Boolean(note.trackId && note.trackId.toLowerCase() !== 'home');
+
   return (
     <div
       data-note-time={startStr}
@@ -175,13 +177,16 @@ export function NoteRow({
         className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left"
       >
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          {note.personName
-            ? <span className="text-xs font-semibold text-[#0D5F59]">{note.personName}</span>
-            : note.trackId && <span className="text-xs text-slate-500">Person {note.trackId.toUpperCase()}</span>}
+          {note.personName && <span className="text-xs font-semibold text-[#0D5F59]">{note.personName}</span>}
           {expanded ? (
             <ChevronDown className="h-4 w-4 shrink-0 text-[#525D70]" aria-hidden="true" />
           ) : (
             <ChevronRight className="h-4 w-4 shrink-0 text-[#525D70]" aria-hidden="true" />
+          )}
+          {showTrack && (
+            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+              Person {note.trackId!.toUpperCase()}
+            </span>
           )}
 
           <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#171C26]">

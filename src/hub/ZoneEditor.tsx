@@ -1,5 +1,5 @@
 import { AutoZones } from '@/ui/AutoZones';
-import { ZoneShapeEditor } from '@/ui/ZoneShapeEditor';
+import { ZoneShapeEditor, validOutline } from '@/ui/ZoneShapeEditor';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import type { Zone, ZoneType } from '@contract/types';
+import { sharedOnDeviceQueue } from '@/ai/queue';
+import type { TelemetryStore } from '@/ai/telemetry';
 import { LOCAL_DEMO_UID } from '@/data/auth';
 import { firebaseConfigured } from '@/data/firebase';
 import { timestampToMs, firestoreRepos } from '@/data/repos';
@@ -34,6 +36,7 @@ export interface ZoneEditorProps {
   onSave?: (zones: Zone[]) => void | Promise<void>;
   onCancel?: () => void;
   embedded?: boolean;
+  telemetry?: TelemetryStore;
 }
 
 const ZONE_TYPES: Array<{ value: ZoneType; label: string; hint: string }> = [
@@ -96,6 +99,7 @@ export function ZoneEditor({
   onSave,
   onCancel,
   embedded = false,
+  telemetry,
 }: ZoneEditorProps = {}) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -182,6 +186,10 @@ export function ZoneEditor({
   const closeDraftPolygon = () => {
     if (draftPoints.length < 3) {
       setStatusMessage('Click at least 3 corners on the room view before closing a zone.');
+      return;
+    }
+    if (!validOutline(draftPoints)) {
+      setStatusMessage('Keep at least 3 distinct corners without crossing edges or collapsing the outline.');
       return;
     }
     const cleanName = zoneName.trim() || `zone_${zones.length + 1}`;
@@ -285,7 +293,19 @@ export function ZoneEditor({
 
   return (
     <div className={embedded ? 'space-y-5' : 'min-h-screen bg-[#F8F7F4] text-[#171C26]'}>
-      {outlineZone && <ZoneShapeEditor key={outlineZone.id} zone={outlineZone} image={privacyUntil && privacyUntil > Date.now() ? '' : resolvedSnapshotUrl} onCancel={() => setOutlineZone(null)} onSave={updated => {setZones(z => z.map(item => item.id === updated.id ? updated : item));setOutlineZone(null);}}/>}
+      {outlineZone && (
+        <ZoneShapeEditor
+          key={outlineZone.id}
+          zone={outlineZone}
+          otherZones={zones.filter((item) => item.id !== outlineZone.id)}
+          image={privacyUntil && privacyUntil > Date.now() ? '' : resolvedSnapshotUrl}
+          onCancel={() => setOutlineZone(null)}
+          onSave={(updated) => {
+            setZones((z) => z.map((item) => (item.id === updated.id ? updated : item)));
+            setOutlineZone(null);
+          }}
+        />
+      )}
       <div className={embedded ? '' : 'mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8'}>
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -336,7 +356,17 @@ export function ZoneEditor({
         <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           {/* Left: Interactive Canvas */}
           <div className="space-y-4">
-            <AutoZones getFrame={async()=>privacyUntil && privacyUntil>Date.now()?null:resolvedSnapshotUrl||null} privacy={!!privacyUntil && privacyUntil>Date.now()} onApply={items=>setZones(z=>[...z,...items].slice(0,16))} strictLocal={strictLocal} cloudAllowed={cloudAllowed} homeId={homeId==='demo-local-home'?undefined:homeId}/>
+            <AutoZones
+              getFrame={async () => (privacyUntil && privacyUntil > Date.now() ? null : resolvedSnapshotUrl || null)}
+              privacy={!!privacyUntil && privacyUntil > Date.now()}
+              existingCount={zones.length}
+              onApply={(items) => setZones((z) => [...z, ...items].slice(0, 16))}
+              strictLocal={strictLocal}
+              cloudAllowed={cloudAllowed}
+              homeId={homeId === 'demo-local-home' ? undefined : homeId}
+              telemetry={telemetry}
+              queue={sharedOnDeviceQueue}
+            />
             {/* Drawing Controls */}
             <div className="rounded-2xl border border-[#E5E1D8] bg-white p-4 shadow-xs">
               <div className="grid gap-3 sm:grid-cols-2">

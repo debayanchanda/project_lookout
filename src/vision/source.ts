@@ -152,9 +152,8 @@ function isLocalHostname(hostname: string): boolean {
 export async function openWebRtcSource(
   video: HTMLVideoElement,
   url: string,
-  signal?: AbortSignal,
+  opts?: { timeoutMs?: number; signal?: AbortSignal; ownsVideo?: () => boolean },
 ): Promise<{ stop(): void; pc: RTCPeerConnection }> {
-  signal?.throwIfAborted();
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -177,6 +176,11 @@ export async function openWebRtcSource(
     throw new Error('WebRTC is not supported in this browser.');
   }
 
+  const ownsVideo = opts?.ownsVideo ?? (() => true);
+  if (opts?.signal?.aborted || !ownsVideo()) {
+    throw new Error('Video source changed before WebRTC connection completed.');
+  }
+
   resetVideoElement(video);
 
   const pc = new RTCPeerConnection({
@@ -186,26 +190,40 @@ export async function openWebRtcSource(
   });
 
   let stopped = false;
+  const fetchController = new AbortController();
+  const timeoutMs = opts?.timeoutMs ?? 10_000;
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    signal?.removeEventListener('abort', stop);
+    fetchController.abort();
     try {
       pc.ontrack = null;
       pc.close();
     } catch {
       // ignore
     }
-    resetVideoElement(video);
+    if (ownsVideo()) {
+      resetVideoElement(video);
+    }
   };
-  signal?.addEventListener('abort', stop, { once: true });
+
+  const onExternalAbort = () => {
+    stop();
+  };
+  opts?.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const ensureStillActive = () => {
+    if (stopped || opts?.signal?.aborted || !ownsVideo()) {
+      throw new Error('Video source changed before WebRTC connection completed.');
+    }
+  };
 
   try {
     pc.addTransceiver('video', { direction: 'recvonly' });
 
     pc.ontrack = (ev) => {
-      if (stopped) return;
+      if (stopped || !ownsVideo()) return;
       const stream = ev.streams?.[0] ?? new MediaStream([ev.track]);
       video.srcObject = stream;
       video.muted = true;
@@ -216,13 +234,18 @@ export async function openWebRtcSource(
     };
 
     const offer = await pc.createOffer();
-    signal?.throwIfAborted();
+    ensureStillActive();
     await pc.setLocalDescription(offer);
     await waitForIceGathering(pc, 1500);
-    signal?.throwIfAborted();
+    ensureStillActive();
 
     const localSdp = pc.localDescription?.sdp ?? offer.sdp ?? '';
     let response: Response;
+    let timedOut = false;
+    const fetchTimer = setTimeout(() => {
+      timedOut = true;
+      fetchController.abort();
+    }, timeoutMs);
     try {
       response = await fetch(parsed.toString(), {
         method: 'POST',
@@ -231,15 +254,26 @@ export async function openWebRtcSource(
           Accept: 'application/sdp, application/json, text/plain',
         },
         body: localSdp,
-        signal,
+        signal: fetchController.signal,
       });
     } catch (err) {
-      signal?.throwIfAborted();
+      if (stopped || opts?.signal?.aborted || !ownsVideo()) {
+        throw new Error('Video source changed before WebRTC connection completed.');
+      }
+      if (timedOut) {
+        throw new Error(
+          `Timed out waiting for go2rtc at ${parsed.origin} after ${Math.round(timeoutMs / 1000)} s. Check that go2rtc is running and reachable.`,
+        );
+      }
       const detail = err instanceof Error ? err.message : String(err);
       throw new Error(
         `Could not reach go2rtc at ${parsed.origin}. Check that go2rtc is running locally with api.origin="*" and that Chrome Private Network Access is allowed (${detail}).`,
       );
+    } finally {
+      clearTimeout(fetchTimer);
     }
+
+    ensureStillActive();
 
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
@@ -253,7 +287,7 @@ export async function openWebRtcSource(
 
     const contentType = response.headers.get('content-type') ?? '';
     const bodyText = await response.text();
-    signal?.throwIfAborted();
+    ensureStillActive();
     let answerSdp = bodyText;
 
     if (contentType.includes('application/json') || bodyText.trimStart().startsWith('{')) {
@@ -275,13 +309,14 @@ export async function openWebRtcSource(
       throw new Error('go2rtc returned an unexpected WebRTC answer (missing SDP session description).');
     }
 
-    if (stopped) {
-      return { stop, pc };
-    }
+    ensureStillActive();
 
     await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
+    ensureStillActive();
+    opts?.signal?.removeEventListener('abort', onExternalAbort);
     return { stop, pc };
   } catch (err) {
+    opts?.signal?.removeEventListener('abort', onExternalAbort);
     stop();
     throw err;
   }
@@ -387,12 +422,28 @@ export async function openSource(
       if (typeof arg !== 'string' || !arg.trim()) {
         throw new Error('A go2rtc WebRTC URL is required for source kind "webrtc".');
       }
-      const handle = await openWebRtcSource(video, arg.trim());
-      return {
-        kind: 'webrtc',
-        pc: handle.pc,
-        stop: handle.stop,
-      };
+      const controller = new AbortController();
+      const abortPending = () => controller.abort();
+      pendingVideoLoads.set(video, abortPending);
+      try {
+        const handle = await openWebRtcSource(video, arg.trim(), {
+          signal: controller.signal,
+          ownsVideo,
+        });
+        if (pendingVideoLoads.get(video) === abortPending) {
+          pendingVideoLoads.delete(video);
+        }
+        return {
+          kind: 'webrtc',
+          pc: handle.pc,
+          stop: handle.stop,
+        };
+      } catch (err) {
+        if (pendingVideoLoads.get(video) === abortPending) {
+          pendingVideoLoads.delete(video);
+        }
+        throw err;
+      }
     }
   }
 }

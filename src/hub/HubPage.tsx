@@ -49,6 +49,7 @@ import {
   watchAvailability,
 } from '@/ai/availability';
 import { createModelPorts } from '@/ai/hybridClient';
+import { sharedOnDeviceQueue } from '@/ai/queue';
 import { createHybridRouter, type HybridRouter } from '@/ai/router';
 import { telemetry as defaultTelemetry } from '@/ai/telemetry';
 import { createAlertService } from '@/alerts/alertService';
@@ -106,6 +107,7 @@ import {
 import {
   HUB_SNAPSHOT_SESSION_KEY,
   hubZonesStorageKey,
+  ZoneEditor,
 } from '@/hub/ZoneEditor';
 import { NoteWriter } from '@/timeline/notes';
 import { formatHomeTime } from '@/timeline/timeParse';
@@ -384,6 +386,8 @@ export function HubPage() {
   const [ackAlert, setAckAlert] = useState<WithId<AlertDoc> | null>(null);
   const [ackSaving, setAckSaving] = useState(false);
   const [alertSync, setAlertSync] = useState<Record<string, 'pending' | 'failed'>>({});
+  const [zonesModalOpen, setZonesModalOpen] = useState(false);
+  const [hubZoneSnapshot, setHubZoneSnapshot] = useState<string | null>(null);
 
   // Telemetry subscription
   const [traceEntries, setTraceEntries] = useState<AiLogEntry[]>(() =>
@@ -615,6 +619,7 @@ export function HubPage() {
     const ports = createModelPorts(ai, config);
     const created = createHybridRouter({
       ports,
+      queue: sharedOnDeviceQueue,
       getAvailability,
       config,
       telemetry: defaultTelemetry,
@@ -685,7 +690,8 @@ export function HubPage() {
     return () => window.clearInterval(timer);
   }, [privacyUntilMs]);
 
-  // Visibility warning toast while running
+  // Effect 1: Hub session lifecycle (leadership, heartbeat, remote commands, AlertService, NoteWriter, Pipeline).
+  // Kept independent of camera reconnect attempts so open fall episodes, absence timers, and notes survive drops.
   useEffect(() => {
     if (mode !== 'running' || typeof document === 'undefined') return;
     const onVis = () => {
@@ -894,7 +900,7 @@ export function HubPage() {
             signal.addEventListener('abort', dispose, { once: true });
             try {
               source = networkCamera
-                ? await openWebRtcSource(video, camera ? hubCameraWebRtcUrl(camera) : webrtcUrl, signal)
+                ? await openWebRtcSource(video, camera ? hubCameraWebRtcUrl(camera) : webrtcUrl, { signal })
                 : await openSource(video, cameraChoice, clipId);
               signal.throwIfAborted();
               if (cameraChoice === 'clip') video.loop = true;
@@ -1227,13 +1233,19 @@ export function HubPage() {
           quality: 0.75,
         });
         snapshotUrl = `data:image/jpeg;base64,${grabbed.base64}`;
-        if (!viewedCamera) sessionStorage.setItem(HUB_SNAPSHOT_SESSION_KEY, snapshotUrl);
+        if (!viewedCamera && pairedHome) sessionStorage.setItem(`${HUB_SNAPSHOT_SESSION_KEY}_${pairedHome.homeId}`, snapshotUrl);
       } catch {
         // ignore snapshot failure
       }
     }
     if (viewedCamera && !snapshotUrl) {
       setToast({ message: 'Show this camera while monitoring to capture a room snapshot.', variant: 'warning' });
+      return;
+    }
+    // Single local source while monitoring: edit areas in place without stopping.
+    if (!viewedCamera && mode === 'running' && pairedHome) {
+      setHubZoneSnapshot(snapshotUrl ?? null);
+      setZonesModalOpen(true);
       return;
     }
     navigate('/hub/zones', {
@@ -1244,6 +1256,22 @@ export function HubPage() {
         snapshotUrl,
         camera: viewedCamera && { id: viewedCamera.id, name: viewedCamera.name, primaryCameraId: primaryZoneCameraId! },
       },
+    });
+  };
+
+  const handleSaveHubZonesInPlace = async (nextZones: Zone[]) => {
+    setZones(nextZones);
+    if (pairedHome && firebaseConfigured && pairedHome.homeId !== 'demo-local-home') {
+      try {
+        await reposRef.current.homes.updateZones(pairedHome.homeId, nextZones);
+      } catch {
+        // Local copy already persisted by ZoneEditor; keep active in memory
+      }
+    }
+    setZonesModalOpen(false);
+    setToast({
+      variant: 'success',
+      message: `Saved ${nextZones.length} room zone${nextZones.length === 1 ? '' : 's'}. Monitoring continues live.`,
     });
   };
 
@@ -2003,8 +2031,8 @@ export function HubPage() {
                 className="relative w-full"
                 style={{
                   aspectRatio: String(videoAspect),
-                  maxHeight: 'calc(100vh - 150px)',
-                  maxWidth: `calc((100vh - 150px) * ${videoAspect})`,
+                  maxHeight: 'min(68vh, 100vh - 180px)',
+                  maxWidth: `calc(min(68vh, 100vh - 180px) * ${videoAspect})`,
                 }}
               >
                 {monitoringCameras.length === 0 && <video
@@ -2191,6 +2219,31 @@ export function HubPage() {
         onConfirm={handleConfirmPause}
         onCancel={() => setPauseDialogOpen(false)}
       />
+
+      {/* In-place Room Zone Editor Modal (keeps live monitoring running) */}
+      {zonesModalOpen && pairedHome && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Room zone editor"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setZonesModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 p-4 sm:p-6"
+        >
+          <div className="mx-auto max-w-6xl rounded-3xl border border-[#E5E1D8] bg-[#F8F7F4] p-5 text-[#171C26] shadow-2xl sm:p-6">
+            <ZoneEditor
+              embedded
+              homeId={pairedHome.homeId}
+              initialZones={zones}
+              snapshotUrl={hubZoneSnapshot}
+              telemetry={defaultTelemetry}
+              onSave={handleSaveHubZonesInPlace}
+              onCancel={() => setZonesModalOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Alert Ack Sheet */}
       {ackAlert && (

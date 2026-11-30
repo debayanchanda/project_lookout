@@ -188,4 +188,42 @@ describe("area proposal routing", () => {
     });
     expect((await suggestZones(line.input)).zones).toEqual([]);
   });
+
+  it("skips cloud confirmation when local returns confident valid zones", async () => {
+    const confidentZone = { ...zone, confidence: "confident" as const };
+    const { calls, input } = setup({ zones: [confidentZone] });
+    const result = await suggestZones({ ...input, confirmCloud: true });
+    expect(calls).toEqual(["on_device"]);
+    expect(input.reserveCloud).not.toHaveBeenCalled();
+    expect(result.source).toBe("on-device");
+    expect(result.zones).toHaveLength(1);
+  });
+
+  it("skips the doomed local call when localAvailable is explicitly false and cloud is confirmed", async () => {
+    const { calls, input } = setup(new Error("unavailable"));
+    const result = await suggestZones({ ...input, confirmCloud: true, localAvailable: false });
+    expect(calls).toEqual(["in_cloud"]);
+    expect(result.source).toBe("cloud");
+    expect(result.zones[0]?.name).toBe("Bed");
+  });
+
+  it("normalizes Gemini 0..1000 box_2d suggestions into valid polygons", async () => {
+    const { input } = setup({
+      zones: [
+        {
+          name: "Sofa",
+          type: "sofa",
+          box_2d: [400, 200, 700, 800],
+          confidence: "confident",
+        },
+      ],
+    });
+    const result = await suggestZones(input);
+    expect(result.zones).toHaveLength(1);
+    expect(result.zones[0]?.name).toBe("Sofa");
+    expect(result.zones[0]?.points).toHaveLength(4);
+    expect(result.zones[0]?.points[0]![0]).toBeCloseTo(0.2, 2);
+    expect(result.zones[0]?.points[2]![0]).toBeCloseTo(0.8, 2);
+    expect(result.zones[0]?.points[2]![1]).toBeCloseTo(0.7, 2);
+  });
 });

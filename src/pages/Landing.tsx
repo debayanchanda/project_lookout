@@ -7,7 +7,7 @@ import { LookoutMark, LookoutWordmark } from '@/ui/LookoutBrand';
 export function Landing() {
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
-  const links = <><Link to="/demo">Guided demo</Link><a href="#how-it-works">How it works</a><a href="#about">About</a><Link to="/signin" className="font-semibold text-teal-800">Sign in</Link></>;
+  const links = <><Link to="/demo">Demo</Link><a href="#how-it-works">How it works</a><a href="#about">About</a><Link to="/signin" className="font-semibold text-teal-800">Sign in</Link></>;
   return <div className="min-h-screen bg-[#faf7f1] text-slate-900">
     <header className="border-b border-slate-200"><div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
       <Link to="/" className="flex min-h-11 items-center gap-2.5">
@@ -22,7 +22,7 @@ export function Landing() {
         <div><p className="mb-6 text-sm font-medium tracking-wide text-teal-800">A little more peace of mind.</p>
           <h1 className="max-w-xl text-[clamp(2.5rem,4.3vw,4.6rem)] font-semibold leading-[1.08] tracking-[-.045em]">Know she's okay, without watching her.</h1>
           <p className="mt-7 max-w-lg text-lg leading-relaxed text-slate-600">Lookout follows movement on a home camera, notices when something may need attention, and helps family understand what happened.</p>
-          <div className="mt-9 flex flex-wrap gap-3"><button onClick={()=>navigate('/demo')} className="flex min-h-12 items-center gap-2 rounded-lg bg-teal-800 px-6 font-semibold text-white hover:bg-teal-900"><Play size={17}/>Watch the guided demo</button></div>
+          <div className="mt-9 flex flex-wrap gap-3"><button onClick={()=>navigate('/demo')} className="flex min-h-12 items-center gap-2 rounded-lg bg-teal-800 px-6 font-semibold text-white hover:bg-teal-900"><Play size={17}/>Watch the Demo</button></div>
           <p className="mt-5 max-w-lg text-sm leading-relaxed text-slate-500">Watch the full story, then try the controls yourself. No account needed.</p>
         </div>
         <figure className="overflow-hidden rounded-xl border border-[#54435d] bg-[#302544] shadow-xl">

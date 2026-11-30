@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Zone } from "@contract/types";
+import type { Zone, ZoneType } from "@contract/types";
 import type { AppConfig } from "@/types/app";
 import { createModelPorts } from "@/ai/hybridClient";
+import type { OnDeviceQueue } from "@/ai/queue";
 import { suggestZones } from "@/ai/zoneSuggestions";
 import { useModelPreparation } from "@/ai/useModelPreparation";
 import { TelemetryStore } from "@/ai/telemetry";
@@ -12,6 +13,9 @@ import { ZoneOverlay } from "./ZoneOverlay";
 import { ZoneShapeEditor } from "./ZoneShapeEditor";
 import { RouteBadge } from "./RouteBadge";
 import { SetupDialog } from "./SetupDialog";
+
+const MAX_ZONES = 16;
+
 export function AutoZones({
   getFrame,
   onApply,
@@ -21,6 +25,9 @@ export function AutoZones({
   homeId,
   config = CONFIG_DEFAULTS,
   telemetry,
+  queue,
+  existingCount = 0,
+  compact = false,
 }: {
   getFrame: () => Promise<string | null>;
   onApply: (zones: Zone[]) => void;
@@ -30,6 +37,9 @@ export function AutoZones({
   homeId?: string;
   config?: AppConfig;
   telemetry?: TelemetryStore;
+  queue?: OnDeviceQueue;
+  existingCount?: number;
+  compact?: boolean;
 }) {
   const { state: preparation, prepare } = useModelPreparation();
   const preparing = ["preparing", "warming"].includes(preparation.status);
@@ -58,6 +68,7 @@ export function AutoZones({
   const [proposals, setProposals] = useState<Zone[]>([]),
     [frame, setFrame] = useState("");
   const [editing, setEditing] = useState<Zone | null>(null);
+  const [hoveredZoneId, setHoveredZoneId] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
@@ -72,6 +83,7 @@ export function AutoZones({
     request.current?.abort();
     setProposals([]);
     setEditing(null);
+    setHoveredZoneId(null);
     setPreview(null);
     setCapturing(false);
     captureVersion.current++;
@@ -104,7 +116,7 @@ export function AutoZones({
     request.current = controller;
     setPending(true);
     setElapsed(0);
-    setStage("on_device");
+    setStage(preparation.status === "unavailable" && cloud ? "in_cloud" : "on_device");
     setError("");
     setProposals([]);
     try {
@@ -120,6 +132,8 @@ export function AutoZones({
         policy: policyRef.current,
         getPolicy: () => policyRef.current,
         confirmCloud: cloud,
+        localAvailable: preparation.status !== "unavailable",
+        queue,
         telemetry: telemetry ?? localTelemetry,
         reserveCloud: () =>
           homeId
@@ -142,18 +156,19 @@ export function AutoZones({
       }
     }
   };
+  const atCap = existingCount >= MAX_ZONES;
   return (
     <section
       aria-label="Automatic area suggestions"
       className="space-y-3 text-sm text-slate-800"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p>Review the current frame before requesting area suggestions.</p>
-        <button disabled={pending || privacy || capturing} onClick={() => void openPreview()} className="rounded-lg bg-teal-800 px-4 py-2.5 font-semibold text-white disabled:opacity-50">{pending ? "Reviewing this frame…" : capturing ? "Capturing frame…" : "Suggest areas"}</button>
+      <div className={compact ? "space-y-2" : "flex flex-wrap items-center justify-between gap-3"}>
+        {!compact && <p>Review the current frame before requesting area suggestions.</p>}
+        <button disabled={pending || privacy || capturing} onClick={() => void openPreview()} className={compact ? "w-full rounded-md bg-teal-800 px-3 py-2.5 text-sm font-semibold text-white hover:bg-teal-900 disabled:opacity-50" : "rounded-lg bg-teal-800 px-4 py-2.5 font-semibold text-white disabled:opacity-50"}>{pending ? "Reviewing this frame…" : capturing ? "Capturing frame…" : "Suggest areas"}</button>
       </div>
       {preview && <SetupDialog title="Request suggestions for this frame" onCancel={() => setPreview(null)}>
       <img src={preview} alt="Current frame for area suggestions" className="mb-4 max-h-[40vh] w-full rounded-lg bg-slate-950 object-contain"/>
-      <p className="mb-3 text-sm">Gemini Nano reviews this frame first. Cloud confirmation can improve the outlines. Nothing is marked until you review and use an area.</p>
+      <p className="mb-3 text-sm">Gemini Nano reviews this frame first when available. Cloud confirmation can refine uncertain outlines. Nothing is marked until you review and use an area.</p>
       <div role="status" aria-live="polite" className="space-y-2">
         <p>{preparation.message}</p>
         {preparation.progress !== undefined && (
@@ -238,18 +253,31 @@ export function AutoZones({
           </button>
         </div>
       )}
-      {error && <p role="status">{error}</p>}
-      {proposals.length > 0 && <button onClick={() => setReviewOpen(true)} className="rounded-lg border border-teal-300 bg-teal-50 px-4 py-2 font-semibold text-teal-900">Review suggested areas ({proposals.length})</button>}
+      {error && <p role="status" className="text-xs text-rose-700">{error}</p>}
+      {proposals.length > 0 && <button onClick={() => setReviewOpen(true)} className="w-full rounded-lg border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-900">Review suggested areas ({proposals.length})</button>}
       {proposals.length > 0 && reviewOpen && (
         <SetupDialog title="Review suggested areas" onCancel={() => setReviewOpen(false)}>
           <div className="space-y-2"><RouteBadge route={source.startsWith('cloud') ? 'in_cloud' : 'on_device'}/><p>Nothing is saved yet. Adjust each outline before using it. Bed and sofa suggestions include a little space above the furniture for a resting body. Keep surrounding floor outside the outline.</p></div>
-          <div className="relative mx-auto max-w-xl">
-            <img src={frame} alt="Frame used for proposed areas" />
-            <ZoneOverlay zones={proposals} />
+          {atCap && (
+            <p role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
+              Maximum of {MAX_ZONES} areas reached. Remove an existing area before adding another.
+            </p>
+          )}
+          <div className="relative mx-auto mt-3 max-w-xl">
+            <img src={frame} alt="Frame used for proposed areas" className="block w-full rounded-lg" />
+            <ZoneOverlay zones={proposals} activeZoneId={hoveredZoneId} showLabels />
           </div>
           <ul>
             {proposals.map((z) => (
-              <li key={z.id} className="my-3 flex flex-wrap items-center gap-2 rounded-lg border border-teal-200 bg-white p-2">
+              <li
+                key={z.id}
+                onMouseEnter={() => setHoveredZoneId(z.id)}
+                onMouseLeave={() => setHoveredZoneId((cur) => (cur === z.id ? null : cur))}
+                onFocus={() => setHoveredZoneId(z.id)}
+                className={`my-3 flex flex-wrap items-center gap-2 rounded-lg border p-2 transition-colors ${
+                  hoveredZoneId === z.id ? "border-teal-600 bg-teal-50/40" : "border-teal-200 bg-white"
+                }`}
+              >
                 <input
                   aria-label="Proposed area name"
                   value={z.name}
@@ -260,17 +288,34 @@ export function AutoZones({
                       ),
                     )
                   }
-                  className="min-w-0 w-full rounded border p-2"
+                  className="min-w-0 flex-1 rounded border p-2"
                 />
-                <span>{z.type}</span>
+                <select
+                  aria-label={`Purpose for ${z.name || "proposed area"}`}
+                  value={z.type}
+                  onChange={(e) =>
+                    setProposals((p) =>
+                      p.map((a) =>
+                        a.id === z.id ? { ...a, type: e.target.value as ZoneType } : a,
+                      ),
+                    )
+                  }
+                  className="rounded border border-slate-300 bg-white p-2 text-xs"
+                >
+                  <option value="normal">Room area</option>
+                  <option value="bed">Bed</option>
+                  <option value="sofa">Sofa</option>
+                  <option value="exit">Exit / doorway</option>
+                  <option value="ignore">Ignore area</option>
+                </select>
                 <button aria-label={`Adjust ${z.name} outline`} onClick={() => setEditing(z)} className="rounded-md bg-teal-100 px-2 py-1 font-semibold text-teal-900">Adjust outline</button>
                 <button
                   onClick={() => {
                     onApply([z]);
                     setProposals((p) => p.filter((a) => a.id !== z.id));
                   }}
-                  disabled={!z.name.trim()}
-                  className="font-semibold"
+                  disabled={!z.name.trim() || atCap}
+                  className="font-semibold disabled:opacity-40"
                 >
                   Use area
                 </button>
@@ -287,7 +332,19 @@ export function AutoZones({
           <button onClick={() => setReviewOpen(false)} className="rounded-lg border px-4 py-2">Done reviewing</button>
         </SetupDialog>
       )}
-      {editing && <ZoneShapeEditor key={editing.id} zone={editing} image={frame} onCancel={() => setEditing(null)} onSave={updated => {setProposals(p => p.map(z => z.id === updated.id ? updated : z));setEditing(null);}}/>}
+      {editing && (
+        <ZoneShapeEditor
+          key={editing.id}
+          zone={editing}
+          otherZones={proposals.filter((z) => z.id !== editing.id)}
+          image={frame}
+          onCancel={() => setEditing(null)}
+          onSave={(updated) => {
+            setProposals((p) => p.map((z) => (z.id === updated.id ? updated : z)));
+            setEditing(null);
+          }}
+        />
+      )}
     </section>
   );
 }

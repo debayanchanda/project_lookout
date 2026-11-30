@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import type { Zone } from "@contract/types";
 import type { Track } from "@/types/app";
+import { zonesAt } from "@/detect/zones";
 import type { PeopleStore, PeopleState, FaceSample } from "./types";
 import { FACE_MODEL } from "./types";
 import { matchFace, similarity } from "./matching";
@@ -69,10 +71,11 @@ export function useFaceRecognition(
   active: boolean,
   /** Called when an approved person's face is matched next to a body track. */
   onMatch?: (m: { trackId: string; personId: string; name: string }) => void,
+  getZones?: () => Zone[],
 ) {
   const state = usePeopleState(store),
-    latest = useRef({ state, getVideo, getTracks, active, onMatch });
-  latest.current = { state, getVideo, getTracks, active, onMatch };
+    latest = useRef({ state, getVideo, getTracks, active, onMatch, getZones });
+  latest.current = { state, getVideo, getTracks, active, onMatch, getZones };
   const [faces, setFaces] = useState<VisibleFace[]>([]),
     [status, setStatus] = useState("Off");
   useEffect(() => {
@@ -112,6 +115,10 @@ export function useFaceRecognition(
           .getContext("2d")!
           .drawImage(video, 0, 0, canvas.width, canvas.height);
         const result = await h.detect(canvas);
+        if (import.meta.env.DEV) console.debug('[face-check]', JSON.stringify({
+          frame: [canvas.width, canvas.height],
+          faces: result.face.map(face => ({ width: face.box[2], height: face.box[3], score: face.boxScore, embeddingLength: face.embedding?.length })),
+        }));
         if (stopped || !latest.current.active || !latest.current.state.enabled)
           return;
         const visible: VisibleFace[] = [];
@@ -124,6 +131,18 @@ export function useFaceRecognition(
             continue;
           const [x, y, w, height] = face.box;
           if (w < 40 || height < 40) continue;
+          const box: [number, number, number, number] = [
+            x / canvas.width,
+            y / canvas.height,
+            w / canvas.width,
+            height / canvas.height,
+          ];
+          const cx = box[0] + box[2] / 2,
+            cy = box[1] + box[3] / 2;
+          const activeZones = latest.current.getZones?.() ?? [];
+          if (zonesAt([cx, cy], activeZones).some((z) => z.type === "ignore")) {
+            continue;
+          }
           const crop = document.createElement("canvas");
           crop.width = 96;
           crop.height = 96;
@@ -135,15 +154,9 @@ export function useFaceRecognition(
             thumbnail: crop.toDataURL("image/jpeg", 0.65),
             model: FACE_MODEL,
           };
+          crop.width = 0;
+          crop.height = 0;
           const match = matchFace(sample, latest.current.state.people);
-          const box: [number, number, number, number] = [
-            x / canvas.width,
-            y / canvas.height,
-            w / canvas.width,
-            height / canvas.height,
-          ];
-          const cx = box[0] + box[2] / 2,
-            cy = box[1] + box[3] / 2;
           const near = latest.current
             .getTracks()
             .filter(
@@ -199,6 +212,8 @@ export function useFaceRecognition(
           setFaces(visible);
           setStatus(syncError || "Local face matching active");
         }
+        canvas.width = 0;
+        canvas.height = 0;
       } catch (e) {
         if (!stopped)
           setStatus(

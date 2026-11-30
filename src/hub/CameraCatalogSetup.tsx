@@ -119,7 +119,7 @@ export function CameraCatalogSetup({ homeId, repository, monitoringUrl, onMonito
     try {
       const config = buildCameraCatalog(hubUrl, [camera])[0]!;
       const video = document.createElement('video');
-      handle = await openWebRtcSource(video, hubCameraWebRtcUrl(config), controller.signal);
+      handle = await openWebRtcSource(video, hubCameraWebRtcUrl(config), { signal: controller.signal });
       await waitForFrame(video, controller.signal);
       setTestResult({ id: camera.id, text: 'Video received.' });
     } catch (error) {

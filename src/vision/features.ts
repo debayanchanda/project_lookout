@@ -132,6 +132,7 @@ function computeBodyHeight(
   shoulderMid: [number, number] | null,
   hipMid: [number, number],
   hipsSeen: boolean,
+  aspectRatio = 1,
 ): number {
   if (!shoulderMid) {
     return MIN_BODY_H;
@@ -151,14 +152,14 @@ function computeBodyHeight(
   if (laVis && raVis) {
     const ankleX = (la.x + ra.x) / 2;
     const ankleY = (la.y + ra.y) / 2;
-    rawH = Math.hypot(ankleX - shoulderMid[0], ankleY - shoulderMid[1]);
+    rawH = Math.hypot((ankleX - shoulderMid[0]) * aspectRatio, ankleY - shoulderMid[1]);
   } else if (laVis) {
-    rawH = Math.hypot(la.x - shoulderMid[0], la.y - shoulderMid[1]);
+    rawH = Math.hypot((la.x - shoulderMid[0]) * aspectRatio, la.y - shoulderMid[1]);
   } else if (raVis) {
-    rawH = Math.hypot(ra.x - shoulderMid[0], ra.y - shoulderMid[1]);
+    rawH = Math.hypot((ra.x - shoulderMid[0]) * aspectRatio, ra.y - shoulderMid[1]);
   } else {
     const shoulderToHip = Math.hypot(
-      hipMid[0] - shoulderMid[0],
+      (hipMid[0] - shoulderMid[0]) * aspectRatio,
       hipMid[1] - shoulderMid[1],
     );
     rawH = shoulderToHip * 2.2;
@@ -171,9 +172,10 @@ function computeTorsoAngle(
   shoulderMid: [number, number] | null,
   hipMid: [number, number],
   fallbackAngle: number,
+  aspectRatio: number,
 ): number {
   if (!shoulderMid) return fallbackAngle;
-  const dx = hipMid[0] - shoulderMid[0];
+  const dx = (hipMid[0] - shoulderMid[0]) * aspectRatio;
   const dy = hipMid[1] - shoulderMid[1];
   if (Math.hypot(dx, dy) < 1e-5) return fallbackAngle;
   const rad = Math.atan2(Math.abs(dx), dy);
@@ -224,6 +226,7 @@ function computeMotion(
   bodyH: number,
   history: FeatureSample[],
   legLen: number | null = null,
+  aspectRatio = 1,
 ): { motionEnergy: number; hipSpeed: number; scaleRate: number; feetPlanted: boolean } {
   const cache = landmarkHistoryByTrack.get(track.id) ?? [];
   const prevCachedT = cache.length > 0 ? cache[cache.length - 1]!.t : undefined;
@@ -248,14 +251,14 @@ function computeMotion(
       const cur = track.landmarks[i];
       const prv = ref.landmarks[i];
       if (!seen(cur, POSTURE_VIS_MIN) || !seen(prv, POSTURE_VIS_MIN)) continue;
-      totalDisp += Math.hypot(cur.x - prv.x, cur.y - prv.y);
+      totalDisp += Math.hypot((cur.x - prv.x) * aspectRatio, cur.y - prv.y);
       count++;
     }
     const motionEnergy = count > 0 && dtSec > 0 ? totalDisp / count / (dtSec * bodyH) : 0;
     // Sideways hip travel: rising from a bend or sitting down moves the hips vertically,
     // which is not walking. (Walking toward/away is caught by the leg-scale cue.)
     const hipSpeed = hip && ref.hip && dtSec > 0
-      ? Math.abs(hip[0] - ref.hip[0]) / (dtSec * bodyH)
+      ? Math.abs(hip[0] - ref.hip[0]) * aspectRatio / (dtSec * bodyH)
       : 0;
     // Leg length (not shoulder-to-ankle, which shrinks when bending) tracks distance.
     // Walking toward/away changes it steadily for over a second; bending the knees
@@ -275,18 +278,18 @@ function computeMotion(
     const ankleNow = midpoint(track.landmarks, POSE_LM.LEFT_ANKLE, POSE_LM.RIGHT_ANKLE, POSTURE_VIS_MIN);
     const ankleRef = midpoint(ref.landmarks, POSE_LM.LEFT_ANKLE, POSE_LM.RIGHT_ANKLE, POSTURE_VIS_MIN);
     const feetPlanted = Boolean(ankleNow && ankleRef && dtSec > 0 &&
-      Math.abs(ankleNow[0] - ankleRef[0]) / (dtSec * bodyH) < 0.12);
+      Math.abs(ankleNow[0] - ankleRef[0]) * aspectRatio / (dtSec * bodyH) < 0.12);
     return { motionEnergy, hipSpeed, scaleRate, feetPlanted };
   }
 
   // Fallback when synthetic FeatureSample history is provided without prior landmark cache
   const dtSec = (t - prevSample.t) / 1000;
-  const hipDisp = Math.hypot(hipX - prevSample.hipX, hipY - prevSample.hipY);
+  const hipDisp = Math.hypot((hipX - prevSample.hipX) * aspectRatio, hipY - prevSample.hipY);
   const angleDisp = Math.abs(torsoAngle - prevSample.torsoAngle) / 180;
   return {
     feetPlanted: false,
     motionEnergy: hipDisp / (dtSec * bodyH) + angleDisp / dtSec,
-    hipSpeed: Math.abs(hipX - prevSample.hipX) / (dtSec * bodyH),
+    hipSpeed: Math.abs(hipX - prevSample.hipX) * aspectRatio / (dtSec * bodyH),
     scaleRate: 0,
   };
 }
@@ -502,11 +505,15 @@ function stableStance(trackId: string, t: number, raw: Stance): Stance {
 export function computeFeatures(
   track: Track,
   history: FeatureSample[],
-  cfg?: { lowTorsoDeg?: number },
+  cfg?: { lowTorsoDeg?: number; aspectRatio?: number },
 ): FeatureSample {
   const t = track.lastSeenAt;
   const landmarks = track.landmarks;
   const lowTorsoDeg = cfg?.lowTorsoDeg ?? 55;
+  const aspectRatio =
+    cfg?.aspectRatio && Number.isFinite(cfg.aspectRatio) && cfg.aspectRatio > 0
+      ? cfg.aspectRatio
+      : 1;
 
   const shoulderMid = midpoint(
     landmarks,
@@ -527,11 +534,11 @@ export function computeFeatures(
 
   const hipX = hipMid[0];
   const hipY = hipMid[1];
-  const bodyH = computeBodyHeight(landmarks, shoulderMid, hipMid, Boolean(seenHips));
+  const bodyH = computeBodyHeight(landmarks, shoulderMid, hipMid, Boolean(seenHips), aspectRatio);
 
   const prevAngle = history.length > 0 ? history[history.length - 1].torsoAngle : 0;
   // Without hips in view the shoulder-to-"hip" vector is meaningless; keep the last angle.
-  const torsoAngle = seenHips ? computeTorsoAngle(shoulderMid, hipMid, prevAngle) : prevAngle;
+  const torsoAngle = seenHips ? computeTorsoAngle(shoulderMid, hipMid, prevAngle, aspectRatio) : prevAngle;
 
   // Extent of the joints actually in view (off-screen guesses would stretch the box).
   const inView = landmarks.filter(lm => seen(lm, PAIR_VIS_MIN));
@@ -545,7 +552,7 @@ export function computeFeatures(
     : track.bbox;
   const bboxW = Math.max(0, box.maxX - box.minX);
   const bboxH = Math.max(box.maxY - box.minY, 0.01);
-  const aspect = bboxW / bboxH;
+  const aspect = (bboxW * aspectRatio) / bboxH;
 
   const nose = landmarks[POSE_LM.NOSE];
   const headBelowHips =
@@ -589,6 +596,7 @@ export function computeFeatures(
     legs.ankle && seenHips && legs.thighDown && legs.shinDown
       ? Math.hypot(legs.ankle[0] - seenHips[0], legs.ankle[1] - seenHips[1])
       : null,
+    aspectRatio,
   );
 
   const raw = classifyStance({

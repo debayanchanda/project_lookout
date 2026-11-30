@@ -193,3 +193,9 @@ export class CloudConcurrencyLimiter {
     return this.queue.length;
   }
 }
+
+/**
+ * Shared browser-tab on-device AI queue so Hub/Sandbox router jobs and
+ * interactive zone-suggestion requests never contend for Gemini Nano concurrently.
+ */
+export const sharedOnDeviceQueue = new OnDeviceQueue();

@@ -8,7 +8,7 @@ import { sessionAnswer } from '@/demo/sessionAnswers';
 import { IncidentNotice } from '@/ui/IncidentNotice';
 import { IncidentPreview, clipTime, type IncidentMedia } from '@/ui/IncidentPreview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
@@ -44,6 +44,7 @@ import type {
 } from '@/types/app';
 import { getAvailability } from '@/ai/availability';
 import { createModelPorts } from '@/ai/hybridClient';
+import { sharedOnDeviceQueue } from '@/ai/queue';
 import { createHybridRouter, type HybridRouter } from '@/ai/router';
 import { TelemetryStore } from '@/ai/telemetry';
 import { createAlertService } from '@/alerts/alertService';
@@ -64,7 +65,7 @@ import {
   type PipelineSnapshot,
 } from '@/hub/pipeline';
 import { AreaPanel } from '@/ui/AreaPanel';
-import { ZoneShapeEditor } from '@/ui/ZoneShapeEditor';
+import { ZoneShapeEditor, validOutline } from '@/ui/ZoneShapeEditor';
 import { ActivityFeed } from '@/ui/ActivityFeed';
 import { LookoutMark } from '@/ui/LookoutBrand';
 import { compileRule } from '@/rules/compile';
@@ -204,7 +205,8 @@ function simClockEpochMs(simulatedDay: string, hhmm: string, tz: string): number
 }
 
 export function TryPage({ guided = false }: { guided?: boolean } = {}) {
-  const [guidedMode, setGuidedMode] = useState(guided);
+  const guidedMode = guided;
+  const navigate = useNavigate();
   const guidedRef = useRef(guidedMode); guidedRef.current = guidedMode;
   const [tourKey, setTourKey] = useState(0);
   const [tourReady, setTourReady] = useState(false);
@@ -234,7 +236,13 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const [incidentMedia, setIncidentMedia] = useState<Record<string, IncidentMedia>>({});
   const [playbackState, setPlaybackState] = useState<'loading'|'playing'|'paused'|'ended'>('loading');
   const [strictLocal, setStrictLocal] = useState(false);
-  const [faceChoice, setFaceChoice] = useState<boolean | null>(null);
+  // Bundled clips are ready to explore. Consent for personal inputs is separate
+  // so the demo's enabled faces never authorize a camera or uploaded video.
+  const [personalFaceChoices, setPersonalFaceChoices] = useState<Partial<Record<'webcam' | 'upload', boolean>>>({});
+  const faceChoice = sourceTab === 'clip' ? true : personalFaceChoices[sourceTab] ?? null;
+  const setFaceChoice = (enabled: boolean) => {
+    if (sourceTab !== 'clip') setPersonalFaceChoices(previous => ({ ...previous, [sourceTab]: enabled }));
+  };
   const [cameraId, setCameraId] = useState('');
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [cameraError, setCameraError] = useState('');
@@ -286,9 +294,20 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const [areaName, setAreaName] = useState('');
   const [areaType, setAreaType] = useState<Zone['type']>('normal');
   const [videoAspect, setVideoAspect] = useState(16 / 9);
-  useEffect(() => { setOutlineEdit(null); setDrawingArea(false); setAreaPoints([]); setPreviewId(null); setIncidentNotice(null); setIncidentMedia({}); setClipSeconds(0); setClipDuration(0); setSnapshot(null); setRecentEvents([]); setRules([]); setAskTurns([]); setTraceEntries([]); sceneStartedAtRef.current = Date.now(); }, [sceneKey, runNonce]);
+  const clipOriginEpochMsRef = useRef(simClockEpochMs(seed.simulatedDay, '12:00', seed.tz));
+  useEffect(() => {
+    setOutlineEdit(null); setDrawingArea(false); setAreaPoints([]); setPreviewId(null);
+    setIncidentNotice(null); setIncidentMedia({}); setClipSeconds(0); setClipDuration(0);
+    setSnapshot(null); setRecentEvents([]); setRules([]); setAskTurns([]); setTraceEntries([]);
+    sceneStartedAtRef.current = Date.now();
+    clipOriginEpochMsRef.current = simClockEpochMs(seed.simulatedDay, simTimeRef.current, seed.tz);
+  }, [sceneKey, runNonce, seed.simulatedDay, seed.tz]);
   const saveArea = () => {
     if (areaPoints.length < 3 || !areaName.trim()) return;
+    if (!validOutline(areaPoints)) {
+      setToastMsg('Area corners must form a non-crossing shape. Undo a point or start again.');
+      return;
+    }
     setZones([...zones, { id: crypto.randomUUID(), name: areaName.trim(), type: areaType, points: areaPoints }]);
     setDrawingArea(false); setAreaPoints([]); setAreaName(''); setToastMsg('Area saved for this scene.');
   };
@@ -342,11 +361,13 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const rulesRef = useRef(rules);
   const strictLocalRef = useRef(strictLocal);
   const simTimeRef = useRef(simTimeHHMM);
+  const availabilityRef = useRef(availability);
 
   zonesRef.current = zones;
   rulesRef.current = rules;
   strictLocalRef.current = strictLocal;
   simTimeRef.current = simTimeHHMM;
+  availabilityRef.current = availability;
 
   const homeTz = seed.tz;
 
@@ -415,6 +436,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
     const ports = createModelPorts(ai, config);
     const created = createHybridRouter({
       ports,
+      queue: sharedOnDeviceQueue,
       getAvailability,
       config,
       telemetry: telemetryStore,
@@ -519,6 +541,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           return;
         }
         sourceHandleRef.current = handle;
+        clipOriginEpochMsRef.current = simClockEpochMs(seed.simulatedDay, simTimeRef.current, homeTz);
         if (sourceTab !== 'webcam') { videoEl.pause(); videoEl.currentTime = 0; }
         if (Number.isFinite(videoEl.duration) && videoEl.duration > 0) {
           setClipDuration(videoEl.duration);
@@ -545,7 +568,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             if (!cancelled) {
               setIncidentNotice({id:created.id,title:created.title,detail:created.contextLine});
               const v=videoRef.current;
-              if(v?.src && sourceTab !== 'webcam') setIncidentMedia(prev=>({...prev,[created.id]:{src:v.src,at:Math.max(0,(created.detectedAt-simClockEpochMs(seed.simulatedDay,simTimeRef.current,homeTz))/1000)}}));
+              if(v?.src && sourceTab !== 'webcam') setIncidentMedia(prev=>({...prev,[created.id]:{src:v.src,at:Math.max(0,(created.detectedAt-clipOriginEpochMsRef.current)/1000)}}));
             }
           },
         });
@@ -556,7 +579,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           repos,
           homeId: 'sandbox-home',
           clock: simClock,
-          simulated: true,
+          heartbeatMs: config.notes.heartbeatMin * 60_000,
+          firstAiNoteDelayMs: 5_000,
+          simulated: sourceTab === 'clip',
           generateAiNote: async ({ posture, zone, focus, localEvidence, reason }) => {
             const video = videoRef.current;
             if (!video || video.videoWidth === 0 || cancelled) return null;
@@ -943,9 +968,20 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
 
   const activeClip = DEMO_CLIPS.find((c) => c.id === selectedClipId) ?? DEMO_CLIPS[0]!;
   const peopleStore=useMemo(()=>createPeopleStore('sandbox',true),[sceneKey,runNonce]);
+  // The walkthrough runs recognition on the provided clip without a consent step.
+  // Personal inputs still depend on the separate source-specific choice above.
   useEffect(() => { void peopleStore.configure(faceChoice === true); }, [peopleStore, faceChoice]);
-  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshot?.tracks??[],!guidedMode && playbackState==='playing',
-    (m)=>pipelineRef.current?.observeIdentity?.(m));
+  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshot?.tracks??[],faceChoice === true && playbackState==='playing',
+    (m)=>pipelineRef.current?.observeIdentity?.(m),()=>zonesRef.current);
+
+  const formatClipTimeLabel = useCallback((at: number): string => {
+    const diffSec = (at - clipOriginEpochMsRef.current) / 1000;
+    const maxSec = Math.max(clipDuration + 60, 3600);
+    if (diffSec < -1 || diffSec > maxSec) {
+      return formatHomeTime(at, homeTz);
+    }
+    return clipTime(Math.max(0, diffSec));
+  }, [clipDuration, homeTz]);
 
   const runTourAction = async (action: TourAction) => {
     const corners = DEMO_BED_POINTS;
@@ -977,14 +1013,14 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
   const openAlertsCount = alerts.filter((a) => a.status === 'open').length;
 
   return (
-    <div className={"min-h-screen bg-[#f5f1eb] text-[#171C26] " + (guidedMode ? "pb-44 guided-app" : "")} onClickCapture={blockGuidedInput} onKeyDownCapture={blockGuidedInput}>
+    <div className="min-h-screen bg-[#f5f1eb] text-[#171C26]" onClickCapture={blockGuidedInput} onKeyDownCapture={blockGuidedInput}>
       {faceChoice === null && <SetupDialog title="Before we start" onCancel={() => setFaceChoice(false)}>
         <p className="text-sm leading-6">Would you like to enable face recognition? It collects face samples so you can review them and assign names. In this sandbox, samples stay in this tab and disappear when you leave or change the input.</p>
-        <p className="mt-3 text-sm text-slate-600">This is optional. Body tracking and alerts work without it. Only enable it for people who have agreed. The guided animation does not collect faces.</p>
+        <p className="mt-3 text-sm text-slate-600">This is optional. Body tracking and alerts work without it. Only enable it for people who have agreed.</p>
         <p className="mt-3 text-sm text-slate-600">Hybrid AI is the default: local AI checks first, then cloud may review uncertain events using sampled images. You can switch to Strict local AI below.</p>
         <div className="mt-6 flex flex-wrap gap-3"><button autoFocus onClick={() => setFaceChoice(false)} className="rounded-lg border border-slate-300 px-4 py-3 font-semibold">Continue without faces</button><button onClick={() => setFaceChoice(true)} className="rounded-lg bg-teal-800 px-4 py-3 font-semibold text-white">Enable faces and continue</button></div>
       </SetupDialog>}
-      {guidedMode ? <GuidedTour key={tourKey} strictLocal={strictLocal} ready={tourReady} error={sourceError} hasAlert={alerts.length>0} clipEnded={playbackState==="ended"}
+      <GuidedTour key={tourKey} active={guidedMode} autoStart={tourKey > 0} strictLocal={strictLocal} ready={tourReady} error={sourceError} hasAlert={alerts.length>0} clipEnded={playbackState==="ended"}
         run={runTourAction} onRestart={restartTour}
         onStartGesture={() => {
           const v = videoRef.current;
@@ -995,18 +1031,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             v.currentTime = 0;
           }).catch(() => {});
         }}
-        onTakeControl={() => {
-          setGuidedMode(false);
-          setTourPlaying(false);
-          const v = videoRef.current;
-          if (v && sourceTab !== 'webcam' && v.currentTime === 0 && alerts.length === 0) {
-            v.muted = true;
-            void v.play().catch(() => {});
-          } else {
-            v?.pause();
-          }
-        }}
-        onPlayback={(playing,action)=>{setTourPlaying(playing);if(playing && action==="watch") void videoRef.current?.play().catch(e=>setSourceError(String(e)));else videoRef.current?.pause();}}/> : <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white/95 backdrop-blur-md">
+        onTakeControl={() => navigate('/try')}
+        onPlayback={(playing,action)=>{setTourPlaying(playing);if(playing && action==="watch") void videoRef.current?.play().catch(e=>setSourceError(String(e)));else videoRef.current?.pause();}}>
+      <header className="sticky top-0 z-30 border-b border-[#E5E1D8] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <Link
@@ -1022,10 +1049,9 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/demo"
-              onClick={()=>{if(guided){setGuidedMode(true);restartTour();}}}
               className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E5E1D8] bg-[#F5F7F9] px-3.5 text-xs font-semibold text-[#171C26] hover:bg-[#F1EFE9] sm:text-sm"
             >
-              Guided demo
+              Demo
             </Link>
             <Link
               to="/hub"
@@ -1035,7 +1061,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             </Link>
           </div>
         </div>
-      </header>}
+      </header>
 
       <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6 lg:px-8">
         <section aria-label="AI setup" className="rounded-2xl border border-[#E5E1D8] bg-white p-4">
@@ -1089,10 +1115,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                   type="button"
                   role="tab"
                   aria-selected={sourceTab === 'upload'}
-                  onClick={() => {
-                    setSourceTab('upload');
-                    fileInputRef.current?.click();
-                  }}
+                  onClick={() => setSourceTab('upload')}
                   className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold sm:text-sm ${
                     sourceTab === 'upload'
                       ? 'bg-[#0F766E] text-white'
@@ -1112,6 +1135,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                 aria-label="Upload local video clip"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
+                  e.currentTarget.value = '';
                   if (f) {
                     setUploadedFile(f);
                     setSourceTab('upload');
@@ -1180,12 +1204,6 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           )}
         </section>
 
-        <section aria-label="Scene setup" className="rounded-2xl border border-[#E5E1D8] bg-white p-4">
-          <h2 className="text-base font-semibold">3. Mark the scene</h2>
-          <p className="my-3 text-sm text-slate-600">Mark areas to help Lookout understand the location. Draw your own, or request suggestions and adjust the outlines.</p>
-          <AutoZones key={sceneKey + runNonce} getFrame={async()=>videoRef.current?.videoWidth ? (await grabFrame(videoRef.current,{longSide:768,quality:.8})).base64 : null} onApply={items=>setZones([...zones,...items].slice(0,16))} strictLocal={strictLocal} cloudAllowed={!strictLocal} config={config} telemetry={telemetryStore}/>
-        </section>
-
         {incidentNotice && <IncidentNotice key={incidentNotice.id} title={incidentNotice.title} detail={incidentNotice.detail} preview persistent={guidedMode} onDismiss={()=>setIncidentNotice(null)} onOpen={()=>{setPreviewId(incidentNotice.id);setIncidentNotice(null);}}/>}
         {previewId && alerts.find(a=>a.id===previewId) && <IncidentPreview guided={guidedMode} guidedPlaying={tourPlaying} alert={alerts.find(a=>a.id===previewId)!} media={incidentMedia[previewId]} sourceVideo={videoRef.current} currentState={snapshot?.tracks.some(t=>t.lostForMs===0) ? (playbackState === "playing" ? "Person currently tracked. Review the latest frame for their posture." : "A person was tracked in the last analysed frame. This is not a live observation.") : "No person currently tracked. Recovery is unconfirmed."} onClose={()=>setPreviewId(null)} onAcknowledge={()=>{setAckAlert(alerts.find(a=>a.id===previewId)!);setPreviewId(null);}} onAsk={()=>{setPreviewId(null);setRightTab("ask");}}/>}
         {toastMsg && !incidentNotice && (
@@ -1199,10 +1217,52 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           />
         )}
 
-        {outlineEdit && <ZoneShapeEditor key={outlineEdit.zone.id} zone={outlineEdit.zone} image={outlineEdit.image} onCancel={()=>setOutlineEdit(null)} onSave={updated=>{setZones(zones.map(z=>z.id===updated.id?updated:z));setOutlineEdit(null);}}/>}
-        {/* Main 60/40 Layout */}
-        <div className="grid items-start gap-6 lg:grid-cols-[180px_minmax(0,1fr)_300px] 2xl:grid-cols-[210px_minmax(0,1fr)_340px]">
-          <div className="order-2 space-y-4 lg:order-1"><AreaPanel zones={zones} onChange={setZones} onEdit={zone => void editOutline(zone)} drawing={drawingArea} onDrawingChange={v => {if (v) videoRef.current?.pause(); setDrawingArea(v); setAreaPoints([]);}} points={areaPoints.length} onUndo={() => setAreaPoints(p => p.slice(0, -1))} onSave={saveArea} name={areaName} onName={setAreaName} type={areaType} onType={setAreaType}/></div>
+        {outlineEdit && (
+          <ZoneShapeEditor
+            key={outlineEdit.zone.id}
+            zone={outlineEdit.zone}
+            otherZones={zones.filter((z) => z.id !== outlineEdit.zone.id)}
+            image={outlineEdit.image}
+            onCancel={() => setOutlineEdit(null)}
+            onSave={(updated) => {
+              setZones(zones.map((z) => (z.id === updated.id ? updated : z)));
+              setOutlineEdit(null);
+            }}
+          />
+        )}
+        {/* Main 3-column workspace */}
+        <div className="grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)_320px] 2xl:grid-cols-[280px_minmax(0,1fr)_360px]">
+          <div className="order-2 space-y-4 lg:order-1">
+            <AreaPanel
+              zones={zones}
+              onChange={setZones}
+              onEdit={zone => void editOutline(zone)}
+              drawing={drawingArea}
+              onDrawingChange={v => {if (v) videoRef.current?.pause(); setDrawingArea(v); setAreaPoints([]);}}
+              points={areaPoints.length}
+              invalidOutline={areaPoints.length >= 3 && !validOutline(areaPoints)}
+              onUndo={() => setAreaPoints(p => p.slice(0, -1))}
+              onSave={saveArea}
+              name={areaName}
+              onName={setAreaName}
+              type={areaType}
+              onType={setAreaType}
+              suggestions={
+                <AutoZones
+                  key={sceneKey + runNonce}
+                  compact
+                  existingCount={zones.length}
+                  queue={sharedOnDeviceQueue}
+                  getFrame={async () => videoRef.current?.videoWidth ? (await grabFrame(videoRef.current, { longSide: 768, quality: 0.8 })).base64 : null}
+                  onApply={items => setZones([...zones, ...items].slice(0, 16))}
+                  strictLocal={strictLocal}
+                  cloudAllowed={!strictLocal}
+                  config={config}
+                  telemetry={telemetryStore}
+                />
+              }
+            />
+          </div>
           {/* Camera workspace */}
           <div className="order-1 min-w-0 space-y-4 lg:order-2">
             <section
@@ -1277,8 +1337,18 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
 
                 <ZoneOverlay zones={zones} showLabels />
                 <FaceOverlay faces={people.faces}/>
-                {drawingArea && <svg aria-label="Draw area on video" role="img" viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full cursor-crosshair" onClick={e => {const r=e.currentTarget.getBoundingClientRect(); setAreaPoints(p => [...p, [(e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height]]);}}>
-                  <polygon points={areaPoints.map(p => p.map(v => v*100).join(',')).join(' ')} fill="rgba(45,212,191,.2)" stroke="#2dd4bf" strokeWidth=".3"/>
+                {drawingArea && <svg aria-label="Draw area on video" role="img" viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full cursor-crosshair" onClick={e => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  if (!r.width || !r.height) return;
+                  const nx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+                  const ny = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+                  setAreaPoints(p => {
+                    const last = p[p.length - 1];
+                    if (last && Math.hypot(last[0] - nx, last[1] - ny) < 0.01) return p;
+                    return [...p, [nx, ny]];
+                  });
+                }}>
+                  <polygon points={areaPoints.map(p => p.map(v => v*100).join(',')).join(' ')} fill="rgba(45,212,191,.2)" stroke={areaPoints.length >= 3 && !validOutline(areaPoints) ? '#fb7185' : '#2dd4bf'} strokeWidth=".3"/>
                   {areaPoints.map((p,i)=><circle key={i} cx={p[0]*100} cy={p[1]*100} r=".7" fill="white"/>)}
                 </svg>}
 
@@ -1318,16 +1388,6 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
                   Recent events:{' '}
                   <strong className="font-mono text-white">{recentEvents.length}</strong>
                 </span>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenZoneEditor()}
-                    className="font-semibold text-teal-300 hover:underline"
-                  >
-                    Mark areas
-                  </button>
-
-                </div>
               </div>
             </section>
 
@@ -1414,7 +1474,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             {rightTab === 'trace' && (
 <ActivityFeed events={recentEvents} entries={traceEntries} notes={notes} alerts={alerts} tz={homeTz}
                   clipTimeline={sourceTab !== "webcam"}
-                  timeLabel={sourceTab !== "webcam" ? at => clipTime(Math.max(0, (at - simClockEpochMs(seed.simulatedDay, simTimeRef.current, homeTz)) / 1000)) : undefined}
+                  timeLabel={sourceTab !== "webcam" ? formatClipTimeLabel : undefined}
                   onOpenAlert={alert => setPreviewId(alert.id)} onAcknowledge={alert => setAckAlert(alert)}
                   technicalDetails={<details className="mt-3 rounded-xl border border-slate-200 p-3"><summary className="cursor-pointer text-sm text-slate-500">Technical details</summary><BehindTheScenesTrace entries={traceEntries} counters={counters} tz={homeTz}/></details>}/>
 
@@ -1695,7 +1755,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
             <Disclaimer compact />
           </aside>
         </div>
-        {!guidedMode && <PeoplePanel state={people.state} store={peopleStore} local status={people.status} faces={people.faces}/>}
+        <PeoplePanel state={people.state} store={peopleStore} local status={people.status} faces={people.faces}/>
       </main>
 
       {/* AckSheet for sandbox alerts */}
@@ -1707,9 +1767,10 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
           tz={homeTz}
           saving={ackSaving}
           onSave={handleAckSave}
-          onClose={() => setAckAlert(null)}
+          onClose={() => { if (!guidedMode) setAckAlert(null); }}
         />
       )}
+      </GuidedTour>
     </div>
   );
 }

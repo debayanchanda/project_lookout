@@ -113,6 +113,8 @@ export interface PipelineDeps {
   manageHomeAbsence?: boolean;
   hasPresenceOnOtherCameras?: () => boolean;
   getAiAvailability?: () => Availability;
+  /** Periodic monotonic watchdog interval (ms) for stalled cameras & overdue backstops (default 2000; 0 disables). */
+  watchdogIntervalMs?: number;
 }
 
 export interface PipelineController {
@@ -237,6 +239,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   let frameTimestamps: number[] = [];
   let fps = 0;
   let lastFrameAt = -1;
+  let lastFrameClockAt = -1;
   let lastMeanLuma = 128;
   let lastMeanVisibility = 1;
   let lastFrameGrabAt = -Infinity;
@@ -250,6 +253,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
   let started = false;
 
   let activeIterator: AsyncIterator<PoseFrame> | null = null;
+  let watchdogTimer: ReturnType<typeof setInterval> | null = null;
   let noteTickPending = false;
   let noteChain: Promise<unknown> = Promise.resolve();
   let backstopChain: Promise<unknown> = Promise.resolve();
@@ -806,12 +810,18 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     }
 
     lastFrameAt = frame.t;
+    lastFrameClockAt = clock.now();
     fps = computeFps(frame.t);
     if (typeof frame.meanLuma === 'number' && Number.isFinite(frame.meanLuma)) {
       lastMeanLuma = frame.meanLuma;
     }
 
-    tracks = tracker.update(frame);
+    const rawTracks = tracker.update(frame);
+    tracks = rawTracks.filter(
+      (tr) =>
+        Boolean(episodeManager.getByTrack(tr.id)) ||
+        !zonesAt(tr.hipCenter, zones).some((z) => z.type === 'ignore'),
+    );
 
     const visibleTracks = tracks.filter((tr) => tr.lostForMs === 0);
     const activeTrackIds = new Set(tracks.map((tr) => tr.id));
@@ -835,6 +845,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       const history = featureHistories.get(tr.id) ?? [];
       const sample = computeFeatures({ ...tr, id: featureCacheId(tr.id) }, history, {
         lowTorsoDeg: deps.config.detect.lowTorsoDeg,
+        aspectRatio: frame.aspectRatio,
       });
       history.push(sample);
       if (history.length > MAX_FEATURE_HISTORY) {
@@ -1125,12 +1136,67 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     visibilityListenerAttached = false;
   }
 
+  const watchdogIntervalMs = deps.watchdogIntervalMs ?? 2000;
+
+  function runWatchdogTick(): void {
+    if (stopped || lastFrameAt < 0 || lastFrameClockAt < 0) return;
+    const stallMs = Math.max(0, clock.now() - lastFrameClockAt);
+    if (stallMs < watchdogIntervalMs) return;
+
+    const effectiveNow = lastFrameAt + stallMs;
+    const prevState = coverage.state;
+    const prevReason = coverage.reason;
+    const prevFps = fps;
+    if (stallMs >= 5_000) {
+      fps = 0;
+    }
+
+    coverage = coverageMonitor.evaluate({
+      fps,
+      lastFrameAt,
+      now: effectiveNow,
+      meanLuma: lastMeanLuma,
+      visibility: lastMeanVisibility,
+      privacyActive: deps.privacy.active(),
+      tabHidden,
+    });
+
+    const overdue = fallDetector.tickAt(effectiveNow);
+    for (const ev of overdue) {
+      trackTask(
+        handleDetectorEvent(ev).catch(() => {
+          // Keep processing remaining overdue events.
+        }),
+      );
+    }
+
+    if (
+      coverage.state !== prevState ||
+      coverage.reason !== prevReason ||
+      fps !== prevFps
+    ) {
+      deps.onSnapshot?.(getSnapshot());
+    }
+  }
+
+  function startWatchdog(): void {
+    if (watchdogTimer !== null || watchdogIntervalMs <= 0) return;
+    watchdogTimer = setInterval(runWatchdogTick, watchdogIntervalMs);
+  }
+
+  function stopWatchdog(): void {
+    if (watchdogTimer === null) return;
+    clearInterval(watchdogTimer);
+    watchdogTimer = null;
+  }
+
   return {
     async start(): Promise<void> {
       if (started) return;
       started = true;
       stopped = false;
       attachVisibilityListener();
+      startWatchdog();
 
       const iterator = deps.source[Symbol.asyncIterator]();
       activeIterator = iterator;
@@ -1145,6 +1211,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
         }
       } finally {
         activeIterator = null;
+        stopWatchdog();
         detachVisibilityListener();
         // Wait for any in-flight AI enrichment, backstop, or note writes to settle cleanly.
         while (pendingTasks.size > 0) {
@@ -1157,6 +1224,7 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
     stop(): void {
       stopped = true;
       generation += 1;
+      stopWatchdog();
       detachVisibilityListener();
       if (activeIterator && typeof activeIterator.return === 'function') {
         void activeIterator.return().catch(() => {});
@@ -1186,7 +1254,8 @@ export function createPipeline(deps: PipelineDeps): PipelineController {
       for (const id of featureHistories.keys()) clearFeatureCache(featureCacheId(id));
       featureHistories.clear(); lastZoneByTrack.clear(); presentTrackIds.clear(); trackSightings.clear();
       frameRingBuffer.clear(); tracks = []; featuresByTrack = {};
-      frameTimestamps = []; lastFrameGrabAt = -Infinity; lastTrackingReviewAt.clear();
+      frameTimestamps = []; fps = 0; lastFrameAt = -1; lastFrameClockAt = -1;
+      lastFrameGrabAt = -Infinity; lastTrackingReviewAt.clear();
       lastZone = undefined; lastExitZone = undefined; wasInBed = false;
     },
 

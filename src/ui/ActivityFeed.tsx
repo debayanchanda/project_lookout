@@ -28,8 +28,15 @@ export function ActivityFeed({ events, entries, notes = [], alerts = [], clipTim
     ...entries.map(e => ({ id: e.id, at: e.at, title: e.route === 'in_cloud' ? (e.ok ? 'Cloud review completed' : 'Cloud review failed') : e.route === 'on_device' ? (e.ok ? 'On-device review completed' : 'On-device review inconclusive') : e.route === 'blocked' ? 'AI review unavailable' : 'Local movement decision',
       detail: e.route === 'blocked' ? 'Cloud review is off or its allowance is unavailable. The event remains unverified.' : `${(e.result ?? e.task).replaceAll('_', ' ')}${e.reason ? ` · ${e.reason.replaceAll('_', ' ')}` : ''}${e.latencyMs !== undefined ? ` · ${(e.latencyMs/1000).toFixed(1)}s` : ''}`, label: clipTimeline ? 'Processing time ' + new Date(e.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : undefined, route: e.route })),
   ].sort((a, b) => b.at - a.at).slice(0, 40);
+  const formatNoteTimeLabel = (note: NoteDoc & { id?: string }): string | undefined => {
+    if (!timeLabel) return undefined;
+    const start = timeLabel(note.detectedAt);
+    if (!note.untilAt || note.untilAt <= note.detectedAt) return start;
+    const end = timeLabel(note.untilAt);
+    return start === end ? start : `${start}–${end}`;
+  };
   const timeline = [
-    ...notes.map((note, i) => ({kind: 'note' as const, at: note.detectedAt, id: `note-${note.id ?? `${note.trackId}-${note.detectedAt}-${i}`}`, note})),
+    ...notes.map((note, i) => ({kind: 'note' as const, at: Math.max(note.detectedAt, note.untilAt || 0), id: `note-${note.id ?? `${note.trackId}-${note.detectedAt}-${i}`}`, note})),
     ...alerts.map(alert => ({kind: 'alert' as const, at: alert.detectedAt, id: `alert-${alert.id}`, alert})),
   ].sort((a,b) => b.at-a.at);
   return <section aria-label="Live activity" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -42,7 +49,7 @@ export function ActivityFeed({ events, entries, notes = [], alerts = [], clipTim
     </div>
     <div role="tabpanel" id={`${id}-${tab}-panel`} aria-labelledby={`${id}-${tab}-tab`} className="max-h-[650px] overflow-y-auto p-3">
       {tab==='timeline' ? <ol className="space-y-3">{timeline.length ? timeline.map(row => <li key={row.id} className="activity-arrival">
-        {row.kind==='note' ? <NoteRow note={row.note} tz={tz} timeLabel={timeLabel?.(row.at)}/> : <div className="space-y-1">
+        {row.kind==='note' ? <NoteRow note={row.note} tz={tz} timeLabel={formatNoteTimeLabel(row.note)}/> : <div className="space-y-1">
           <AlertCard alert={row.alert} compact tz={tz} timeLabel={timeLabel?.(row.at)} onDetails={onOpenAlert ? ()=>onOpenAlert(row.alert) : undefined} onAcknowledge={onAcknowledge ? ()=>onAcknowledge(row.alert) : undefined}/>
           {row.alert.route.steps.at(-1) && <RouteBadge route={row.alert.route.steps.at(-1)!.route} compact/>}
         </div>}

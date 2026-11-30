@@ -144,6 +144,24 @@ export class Tracker {
    * (lostForMs <= 5000). Currently matched tracks have lostForMs === 0.
    */
   update(frame: PoseFrame): Track[] {
+    const ar =
+      frame.aspectRatio && Number.isFinite(frame.aspectRatio) && frame.aspectRatio > 0
+        ? frame.aspectRatio
+        : 1;
+    // Normalize pixel-space distance to the 1:1 diagonal scale so matchRadius stays 0.15 × frame diagonal.
+    const diagNorm = Math.SQRT2 / Math.hypot(ar, 1);
+    const scaledDist = (dx: number, dy: number) => Math.hypot(dx * ar, dy) * diagNorm;
+    const updateVelocity = (trackId: string, prevHip: [number, number], nextHip: [number, number], dt: number) => {
+      const vx = Math.max(-1, Math.min(1, (nextHip[0] - prevHip[0]) / dt));
+      const vy = Math.max(-1, Math.min(1, (nextHip[1] - prevHip[1]) / dt));
+      const existing = this.velocity.get(trackId);
+      if (existing) {
+        this.velocity.set(trackId, [existing[0] * 0.35 + vx * 0.65, existing[1] * 0.35 + vy * 0.65]);
+      } else {
+        this.velocity.set(trackId, [vx, vy]);
+      }
+    };
+
     const detections: CandidateDetection[] = [];
     for (const pose of frame.poses) {
       const hipCenter = computeHipCenter(pose);
@@ -162,11 +180,11 @@ export class Tracker {
         const det = detections[i];
         const velocity=this.velocity.get(trackId)??[0,0];
         const dt=Math.min(.5,Math.max(0,(frame.t-track.lastSeenAt)/1000));
-        const dist = Math.hypot(
+        const dist = scaledDist(
           det.hipCenter[0] - (track.hipCenter[0]+velocity[0]*dt),
           det.hipCenter[1] - (track.hipCenter[1]+velocity[1]*dt),
         );
-        const observedDistance = Math.hypot(det.hipCenter[0]-track.hipCenter[0], det.hipCenter[1]-track.hipCenter[1]);
+        const observedDistance = scaledDist(det.hipCenter[0]-track.hipCenter[0], det.hipCenter[1]-track.hipCenter[1]);
         // Prediction ranks crossing candidates; a person stopping or turning must
         // still match their last observed position after a delayed frame.
         if (Math.min(dist, observedDistance) <= this.matchRadius) {
@@ -202,7 +220,7 @@ export class Tracker {
       const det = detections[pair.detIndex];
       const track = this.tracks.get(pair.trackId)!;
       const dt=Math.max(.02,(frame.t-track.lastSeenAt)/1000);
-      this.velocity.set(track.id,[(det.hipCenter[0]-track.hipCenter[0])/dt,(det.hipCenter[1]-track.hipCenter[1])/dt].map(v=>Math.max(-1,Math.min(1,v))) as [number,number]);
+      updateVelocity(track.id, track.hipCenter, det.hipCenter, dt);
       track.landmarks = det.landmarks;
       track.hipCenter = det.hipCenter;
       track.bbox = det.bbox;
@@ -220,7 +238,7 @@ export class Tracker {
       if (matchedTracks.has(trackId)) continue;
       const trackW = Math.max(0.01, track.bbox.maxX - track.bbox.minX);
       const trackH = Math.max(0.01, track.bbox.maxY - track.bbox.minY);
-      const trackAspect = trackW / trackH;
+      const trackAspect = (trackW * ar) / trackH;
       if (trackAspect > 1.0) continue; // Only bridge from previously upright tracks
 
       for (let i = 0; i < detections.length; i++) {
@@ -228,7 +246,7 @@ export class Tracker {
         const det = detections[i];
         const detW = Math.max(0.01, det.bbox.maxX - det.bbox.minX);
         const detH = Math.max(0.01, det.bbox.maxY - det.bbox.minY);
-        const detAspect = detW / detH;
+        const detAspect = (detW * ar) / detH;
         const dx = Math.abs(det.hipCenter[0] - track.hipCenter[0]);
         const dy = det.hipCenter[1] - track.hipCenter[1];
         if (
@@ -240,7 +258,7 @@ export class Tracker {
           fallPairs.push({
             trackId,
             detIndex: i,
-            dist: Math.hypot(dx, dy),
+            dist: scaledDist(dx, dy),
             iou: computeIoU(track.bbox, det.bbox),
           });
         }
@@ -258,7 +276,7 @@ export class Tracker {
       const det = detections[pair.detIndex];
       const track = this.tracks.get(pair.trackId)!;
       const dt=Math.max(.02,(frame.t-track.lastSeenAt)/1000);
-      this.velocity.set(track.id,[(det.hipCenter[0]-track.hipCenter[0])/dt,(det.hipCenter[1]-track.hipCenter[1])/dt].map(v=>Math.max(-1,Math.min(1,v))) as [number,number]);
+      updateVelocity(track.id, track.hipCenter, det.hipCenter, dt);
       track.landmarks = det.landmarks;
       track.hipCenter = det.hipCenter;
       track.bbox = det.bbox;

@@ -86,3 +86,85 @@ it('terminates go2rtc WebRTC answer SDP with CRLF for Chrome setRemoteDescriptio
   expect(arg.sdp).not.toMatch(/[^\r]\n/);
   handle.stop();
 });
+
+it('aborts hanging go2rtc WebRTC fetch on timeout and closes the peer connection', async () => {
+  vi.useFakeTimers();
+  const close = vi.fn();
+  class FakePeerConnection {
+    iceGatheringState = 'complete';
+    localDescription = { type: 'offer', sdp: 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' };
+    ontrack = null;
+    addTransceiver = vi.fn();
+    createOffer = vi.fn().mockResolvedValue(this.localDescription);
+    setLocalDescription = vi.fn().mockResolvedValue(undefined);
+    setRemoteDescription = vi.fn().mockResolvedValue(undefined);
+    addEventListener = vi.fn();
+    removeEventListener = vi.fn();
+    close = close;
+  }
+  vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url: string, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      }),
+    ),
+  );
+
+  const p = openWebRtcSource(video(), 'http://localhost:1984/api/webrtc?src=living_room', {
+    timeoutMs: 1000,
+  });
+  const caught = p.catch((err: unknown) => err);
+  await vi.advanceTimersByTimeAsync(1100);
+  const err = await caught;
+  expect(err).toBeInstanceOf(Error);
+  expect((err as Error).message).toMatch(/timed out/i);
+  expect(close).toHaveBeenCalled();
+  vi.useRealTimers();
+});
+
+it('cancels an in-flight WebRTC open when the user switches to another source', async () => {
+  const close = vi.fn();
+  let fetchAborted = false;
+  let resolveFetchStarted!: () => void;
+  const fetchStarted = new Promise<void>((r) => { resolveFetchStarted = r; });
+  class FakePeerConnection {
+    iceGatheringState = 'complete';
+    localDescription = { type: 'offer', sdp: 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' };
+    ontrack = null;
+    addTransceiver = vi.fn();
+    createOffer = vi.fn().mockResolvedValue(this.localDescription);
+    setLocalDescription = vi.fn().mockResolvedValue(undefined);
+    setRemoteDescription = vi.fn().mockResolvedValue(undefined);
+    addEventListener = vi.fn();
+    removeEventListener = vi.fn();
+    close = close;
+  }
+  vi.stubGlobal('RTCPeerConnection', FakePeerConnection);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url: string, init?: RequestInit) => {
+      resolveFetchStarted();
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          fetchAborted = true;
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    }),
+  );
+
+  const v = video();
+  const rtcPromise = openSource(v, 'webrtc', 'http://localhost:1984/api/webrtc?src=living_room');
+  const rejected = expect(rtcPromise).rejects.toThrow();
+  await fetchStarted;
+  const clipPromise = openSource(v, 'clip', 'fall');
+  v.dispatchEvent(new Event('loadeddata'));
+  await clipPromise;
+  await rejected;
+  expect(fetchAborted).toBe(true);
+  expect(close).toHaveBeenCalled();
+});

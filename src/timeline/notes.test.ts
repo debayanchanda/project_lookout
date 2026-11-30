@@ -246,3 +246,63 @@ describe('AI notes (Nano first, cloud fallback) run in the background', () => {
     expect(generate).toHaveBeenCalledTimes(1);
   });
 });
+
+it('writes accurate zone_exit, scene absence (without trackId=home), and backstop notes', async () => {
+  const repos = createMemoryRepos();
+  const writer = new NoteWriter({ repos, homeId: 'home-2', heartbeatMs: 60_000, emptyThresholdMs: 10_000 });
+  let notes: WithId<NoteDoc>[] = [];
+  const stop = repos.notes.watchRange('home-2', 0, Number.MAX_SAFE_INTEGER, (list) => {
+    notes = list;
+  });
+
+  await writer.onEvent({ type: 'zone_entry', trackId: 'p1', t: 1000, detectedAt: 10_000, zone: 'kitchen', posture: 'standing' });
+  await writer.onEvent({ type: 'zone_exit', trackId: 'p1', t: 2000, detectedAt: 20_000, zone: 'kitchen', posture: 'standing' });
+  await writer.onEvent({ type: 'no_movement', trackId: 'p1', t: 3000, detectedAt: 30_000, zone: 'living_room', posture: 'lying' });
+  await writer.onEvent({ type: 'absence', trackId: 'home', t: 4000, detectedAt: 40_000, zone: 'doorway' });
+
+  expect(notes.find((n) => n.activity === 'entered kitchen')?.summary).toBe('Entered the kitchen.');
+  const exitNote = notes.find((n) => n.activity === 'left kitchen');
+  expect(exitNote?.summary).toBe('Left the kitchen.');
+  const noMoveNote = notes.find((n) => n.activity === 'no movement after fall');
+  expect(noMoveNote?.concern).toBe('high');
+  const absNote = notes.find((n) => n.activity === 'not seen for a while');
+  expect(absNote?.trackId).toBeUndefined();
+  expect(absNote?.summary).toContain('doorway');
+  stop();
+});
+
+it('runs early on-device AI note enrichment via firstAiNoteDelayMs on tick without blocking person_arrived', async () => {
+  const repos = createMemoryRepos();
+  const generateAiNote = vi.fn(async () => ({
+    note: { activity: 'reading a book', posture: 'sitting' as const, concern: 'none' as const, summary: 'Reading comfortably on the sofa.' },
+    route: 'on_device' as const,
+    latencyMs: 320,
+  }));
+  const writer = new NoteWriter({
+    repos,
+    homeId: 'home-3',
+    heartbeatMs: 300_000,
+    firstAiNoteDelayMs: 15_000,
+    generateAiNote,
+  });
+  let notes: WithId<NoteDoc>[] = [];
+  const stop = repos.notes.watchRange('home-3', 0, Number.MAX_SAFE_INTEGER, (list) => {
+    notes = list;
+  });
+
+  await writer.onEvent({ type: 'person_arrived', trackId: 'p1', t: 0, detectedAt: 100_000, posture: 'sitting', zone: 'sofa' });
+  expect(generateAiNote).not.toHaveBeenCalled();
+
+  await writer.tick(15_000, 115_000, {
+    personVisible: true,
+    posture: 'sitting',
+    zone: 'sofa',
+    subjects: [{ trackId: 'p1', posture: 'sitting', zone: 'sofa' }],
+  });
+  expect(generateAiNote).toHaveBeenCalledTimes(1);
+  // The description runs in the background and is written on the next tick.
+  await new Promise((r) => setTimeout(r, 0));
+  await writer.tick(16_000, 116_000, { personVisible: true, subjects: [{ trackId: 'p1', posture: 'sitting', zone: 'sofa' }] });
+  expect(notes.some((n) => n.source === 'on_device' && n.activity === 'reading a book')).toBe(true);
+  stop();
+});
