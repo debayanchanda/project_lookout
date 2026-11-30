@@ -24,6 +24,7 @@ import 'ui/screens/sign_in_screen.dart';
 import 'ui/screens/smoke_test_screen.dart';
 import 'ui/shell/app_shell.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/shared_widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -154,10 +155,14 @@ class _LookoutAppState extends State<LookoutApp> {
       if (currentUser == null) return;
 
       try {
-        final profile = await _repo.watchUser(currentUser.uid).first;
+        final profile = await _repo
+            .watchUser(currentUser.uid)
+            .timeout(const Duration(seconds: 10))
+            .first;
         if (profile != null && profile.homes.isNotEmpty) return;
-      } catch (_) {
-        // Pairing reports Firebase errors if the signed-in profile is inaccessible.
+      } catch (error) {
+        debugPrint('Could not check home membership after sign-in: $error');
+        return;
       }
       if (!navCtx.mounted || _authService.currentUser?.uid != currentUser.uid) {
         return;
@@ -186,6 +191,51 @@ class _LookoutAppState extends State<LookoutApp> {
     );
   }
 
+  Widget _homeSyncStatus(Object? error) {
+    final code = error is FirebaseException ? error.code : null;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Your homes'),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await _pushService.cleanupOnSignOut();
+              await _authService.signOut();
+            },
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              if (error == null) ...[
+                const CircularProgressIndicator(),
+                const SizedBox(height: 16),
+                const Text('Syncing your homes…'),
+              ] else ...[
+                EmptyStateCard(
+                  icon: Icons.cloud_off_outlined,
+                  title: 'Couldn’t sync your homes',
+                  subtitle: code == 'permission-denied'
+                      ? 'Firebase denied access to your home list. Check this build’s App Check registration and retry.'
+                      : 'Check your connection and try again.',
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: () => setState(() => _userStream = null),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -206,12 +256,17 @@ class _LookoutAppState extends State<LookoutApp> {
                 _userStream = null;
               }
 
-              // Signed in -> check for real provisioned homes; fall back to
-              // interactive Preview Shell so user always gets the full 3-tab app.
               if (user != null) {
+                final userStream = _userStreamFor(user.uid);
                 return StreamBuilder<UserDoc?>(
-                  stream: _userStreamFor(user.uid),
+                  key: ObjectKey(userStream),
+                  stream: userStream,
                   builder: (context, userDocSnap) {
+                    if (userDocSnap.hasError ||
+                        userDocSnap.connectionState ==
+                            ConnectionState.waiting) {
+                      return _homeSyncStatus(userDocSnap.error);
+                    }
                     final homes = userDocSnap.data?.homes ?? const <String>[];
                     final selected = _selectedHome;
                     String? activeHomeId;

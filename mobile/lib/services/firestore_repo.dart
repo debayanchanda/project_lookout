@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import '../models/alert.dart';
 import '../models/home.dart';
 import '../models/home_camera.dart';
@@ -13,11 +14,24 @@ class FirestoreRepo {
   final FirebaseFirestore _db;
 
   Stream<UserDoc?> watchUser(String uid) {
-    return _db.collection('users').doc(uid).snapshots().map((snap) {
-      final data = snap.data();
-      if (!snap.exists || data == null) return null;
-      return UserDoc.fromMap(snap.id, data);
-    });
+    return _db
+        .collection('users')
+        .doc(uid)
+        .snapshots(includeMetadataChanges: true)
+        .expand<UserDoc?>((snap) {
+          final data = snap.data();
+          final user = data == null ? null : UserDoc.fromMap(snap.id, data);
+          final metadata = snap.metadata;
+          final confirmed = !metadata.isFromCache && !metadata.hasPendingWrites;
+          // Only a server-confirmed empty list should lead to pairing.
+          if (!confirmed && (user == null || user.homes.isEmpty)) {
+            return const [];
+          }
+          if (confirmed) {
+            debugPrint('Firestore synced ${user?.homes.length ?? 0} homes.');
+          }
+          return [user];
+        });
   }
 
   Stream<HomeDoc?> watchHome(String homeId) {
