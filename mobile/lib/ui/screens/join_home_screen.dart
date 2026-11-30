@@ -70,7 +70,9 @@ class _JoinHomeScreenState extends State<JoinHomeScreen> {
           children: [
             LookoutMark(size: 24),
             SizedBox(width: 8),
-            Flexible(child: Text('Join a Home', overflow: TextOverflow.ellipsis)),
+            Flexible(
+              child: Text('Join a Home', overflow: TextOverflow.ellipsis),
+            ),
           ],
         ),
         actions: [
