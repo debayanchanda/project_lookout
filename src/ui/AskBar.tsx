@@ -21,7 +21,7 @@ export function AskBar({
   showChips = true,
   pending = false,
   pendingCaption = 'Asking the home computer… Cloud fallback in 8 s.',
-  placeholder = 'Ask about her day…',
+  placeholder = 'Ask about today…',
   disabled = false,
   inputRef,
   compactChips = false,

@@ -1,9 +1,9 @@
 import { Sparkles } from 'lucide-react';
 
 export const DEFAULT_ASK_CHIPS: readonly string[] = [
-  'When did she last eat?',
+  'When did they last eat?',
   'Anything unusual this morning?',
-  'Summarise her day',
+  'Summarise today',
   'Why did you alert me?',
 ];
 

@@ -4,10 +4,28 @@ import { ArrowRight, Menu, Play, X } from 'lucide-react';
 import { Disclaimer } from '@/ui';
 import { LookoutMark, LookoutWordmark } from '@/ui/LookoutBrand';
 
-const steps = [
-  ['01', 'Movement stays local', 'Tracks posture on your home computer. Continuous video never leaves the house.'],
-  ['02', 'AI checks uncertain events', 'On-device AI reviews first. Optional cloud review checks up to six still frames to reduce false alarms.'],
-  ['03', 'Family responds fast', 'Possible falls and help gestures alert caregivers immediately so someone can acknowledge and check in.'],
+const capabilities = [
+  [
+    '01',
+    'Automatic fall & help alerts',
+    'Spots possible falls and calls for help right away, alerting family so someone can check in and acknowledge.',
+  ],
+  [
+    '02',
+    'Custom alerts, in your own words',
+    'Describe what matters for your home in a sentence: late-night doorway exits, long stillness, or daily activity counts. No complex setup.',
+  ],
+  [
+    '03',
+    'Private by design',
+    'Posture tracking and on-device AI run on your home computer. Continuous video never leaves the house; optional cloud checks use only brief still frames when uncertain.',
+  ],
+] as const;
+
+const ruleExamples = [
+  'Alert me if someone nears the doorway between 10 pm and 6 am',
+  'Check in if nobody is seen for 2 hours during the day',
+  'Count how many times someone visits the kitchen today',
 ] as const;
 
 export function Landing() {
@@ -55,13 +73,13 @@ export function Landing() {
       </header>
 
       <main>
-        <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] lg:gap-16 lg:py-28">
+        <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-8 sm:py-20 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-16 lg:py-28">
           <div>
-            <h1 className="max-w-[11ch] text-[clamp(2.75rem,5.2vw,4.75rem)] font-bold leading-[1.02] tracking-[-0.055em] text-slate-900">
-              Know she&apos;s okay, without watching her.
+            <h1 className="max-w-[13ch] text-[clamp(2.65rem,5vw,4.55rem)] font-bold leading-[1.03] tracking-[-0.055em] text-slate-900">
+              Home safety alerts, without watching.
             </h1>
-            <p className="mt-6 max-w-[34ch] text-base leading-relaxed text-slate-600 sm:text-lg">
-              Spots falls and calls for help from a home camera, keeping video strictly local.
+            <p className="mt-6 max-w-[40ch] text-base leading-relaxed text-slate-600 sm:text-lg">
+              Turn any home camera into a private safety assistant. Catch falls automatically, describe custom alerts in your own words, and ask about the day. Every second of video stays local.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <button
@@ -72,26 +90,44 @@ export function Landing() {
                 <Play size={17} className="fill-current" aria-hidden="true" />
                 <span>Watch the guided demo</span>
               </button>
-              <span className="text-sm text-slate-500">No account needed</span>
+              <span className="text-sm text-slate-500">Runs in your browser · No account needed</span>
             </div>
           </div>
 
           <figure className="min-w-0 overflow-hidden rounded-2xl border border-[#54435d] bg-[#302544] shadow-[0_24px_60px_-24px_rgba(48,37,68,0.45)]">
             <video controls muted playsInline preload="metadata" poster="/demos/real/poster.jpg" className="aspect-video w-full object-contain" src="/demos/real/fall.mp4" aria-label="Real staged fall research footage" />
             <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3.5 text-xs sm:px-5 sm:text-sm">
-              <span className="font-medium text-white">Staged fall footage</span>
+              <span className="font-medium text-white">Staged fall detection preview</span>
               <a href="/demos/real/credits.txt" className="text-slate-300 underline underline-offset-4 hover:text-white">GMDCSA24 credits and license</a>
             </figcaption>
           </figure>
         </section>
 
         <section id="how-it-works" className="border-y border-[#E5E1D8] bg-[#e5eee7]">
-          <div className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[0.82fr_1.18fr] lg:gap-16 lg:py-24">
-            <h2 className="max-w-[13ch] text-3xl font-bold leading-[1.1] tracking-[-0.04em] text-slate-900 sm:text-4xl">
-              From movement to a family check-in
-            </h2>
+          <div className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 lg:grid-cols-[0.86fr_1.14fr] lg:gap-16 lg:py-24">
+            <div className="space-y-6">
+              <h2 className="max-w-[14ch] text-3xl font-bold leading-[1.1] tracking-[-0.04em] text-slate-900 sm:text-4xl">
+                Built for real life at home
+              </h2>
+              <div className="space-y-2.5 pt-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-teal-900">
+                  Just describe what to watch for
+                </p>
+                <ul className="space-y-2">
+                  {ruleExamples.map((example) => (
+                    <li
+                      key={example}
+                      className="rounded-xl border border-teal-900/12 bg-white/75 px-3.5 py-2.5 text-sm font-medium text-slate-800"
+                    >
+                      &ldquo;{example}&rdquo;
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
             <ol className="divide-y divide-slate-900/10">
-              {steps.map(([num, title, body]) => (
+              {capabilities.map(([num, title, body]) => (
                 <li key={title} className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-baseline gap-4 py-6 first:pt-0 last:pb-0">
                   <span className="font-mono text-xs font-semibold tracking-wider text-teal-800">{num}</span>
                   <div>
@@ -108,7 +144,7 @@ export function Landing() {
           <div className="space-y-3">
             <h2 className="text-2xl font-bold tracking-[-0.03em] text-slate-900">Set up your home</h2>
             <p className="max-w-md text-sm leading-relaxed text-slate-600 sm:text-base">
-              Create a home in two minutes, then pair the computer running your room camera.
+              Use an existing Tapo, RTSP, or USB webcam with a computer at home, then manage alerts from any browser or phone.
             </p>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2">
               <Link
@@ -128,9 +164,9 @@ export function Landing() {
           </div>
 
           <div className="space-y-3 md:border-l md:border-[#E5E1D8] md:pl-12 lg:pl-16">
-            <h2 className="text-2xl font-bold tracking-[-0.03em] text-slate-900">About Lookout</h2>
+            <h2 className="text-2xl font-bold tracking-[-0.03em] text-slate-900">Open source &amp; verifiable</h2>
             <p className="max-w-md text-sm leading-relaxed text-slate-600 sm:text-base">
-              Open-source, privacy-first safety monitoring built for families caring for someone at home.
+              Built in the open so families can inspect exactly what runs locally and what syncs.
             </p>
             <div className="pt-2">
               <a

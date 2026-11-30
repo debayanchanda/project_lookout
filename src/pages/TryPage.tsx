@@ -769,7 +769,7 @@ export function TryPage({ guided = false }: { guided?: boolean } = {}) {
     const askNowMs = simClock.epochMs();
 
     try {
-      if (/^summaris[ez]\s+her\s+day$/i.test(trimmed)) {
+      if (/^summaris[ez]\s+(?:today|her\s+day|their\s+day)$/i.test(trimmed)) {
         const res = await summarizeDay({
           notes,
           rollups: [],

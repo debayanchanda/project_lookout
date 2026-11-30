@@ -193,7 +193,7 @@ describe('Shared UI component library', () => {
     fireEvent.click(screen.getByRole('button', { name: DEFAULT_ASK_CHIPS[0] }));
     expect(onSubmit).toHaveBeenCalledWith(DEFAULT_ASK_CHIPS[0]);
 
-    const input = screen.getByPlaceholderText('Ask about her day…');
+    const input = screen.getByPlaceholderText('Ask about today…');
     fireEvent.change(input, { target: { value: 'Did she take a nap?' } });
     fireEvent.click(screen.getByRole('button', { name: /^ask$/i }));
     expect(onSubmit).toHaveBeenCalledWith('Did she take a nap?');

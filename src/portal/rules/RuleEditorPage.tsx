@@ -332,7 +332,7 @@ export function RuleEditorPage() {
             rows={3}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="e.g. Count how many times she goes through the bathroom door"
+            placeholder="e.g. Count how many times someone goes through the bathroom door"
             className="mt-1.5 w-full rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/60 px-4 py-3 text-sm text-[#171C26] placeholder:text-[#525D70]/75 focus:border-[#0F766E] focus:bg-white"
           />
         </div>

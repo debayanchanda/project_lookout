@@ -403,7 +403,7 @@ describe('Caregiver Portal, SignIn & SetupWizard', () => {
 
     // Click suggested chip
     fireEvent.click(
-      screen.getByRole('button', { name: /when did she last eat\?/i }),
+      screen.getByRole('button', { name: /when did they last eat\?/i }),
     );
 
     expect(

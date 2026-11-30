@@ -297,7 +297,7 @@ export function AckSheet({
                 maxLength={MAX_NOTE_LENGTH}
                 value={note}
                 onChange={(e) => setNote(e.target.value.slice(0, MAX_NOTE_LENGTH))}
-                placeholder="e.g. Called her, she bent down to pick up her glasses."
+                placeholder="e.g. Called to check in, they bent down to pick up their glasses."
                 className="mt-1.5 w-full rounded-xl border border-[#E5E1D8] bg-[#F8F7F4]/50 px-3.5 py-2.5 text-sm text-[#171C26] placeholder:text-[#525D70]/70 focus:border-[#0F766E] focus:bg-white"
               />
             </div>
