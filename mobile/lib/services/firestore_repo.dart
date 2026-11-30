@@ -379,19 +379,35 @@ class FirestoreRepo {
   Future<void> updateZones({
     required String homeId,
     required List<HomeZone> zones,
+    String? cameraId,
   }) async {
     final home = _db.collection('homes').doc(homeId);
     await _db.runTransaction((tx) async {
       final snapshot = await tx.get(home);
       final stored = snapshot.data()?['zones'];
-      final cameraZones = stored is List
-          ? stored.whereType<Map>().where((zone) => zone['cameraId'] is String)
+      final existing = stored is List
+          ? stored.whereType<Map>().toList()
           : const <Map>[];
-      if (zones.length + cameraZones.length > 16) {
+      final preserved = cameraId == null
+          ? existing.where((zone) => zone['cameraId'] is String).toList()
+          : existing.where((zone) => zone['cameraId'] != cameraId).toList();
+      final next = zones
+          .map(
+            (zone) => HomeZone(
+              id: zone.id,
+              name: zone.name,
+              type: zone.type,
+              points: zone.points,
+              cameraId: cameraId ?? zone.cameraId,
+              overlapGroup: zone.overlapGroup,
+            ).toMap(),
+          )
+          .toList();
+      if (preserved.length + next.length > 16) {
         throw StateError('A home can have up to 16 zones across all cameras.');
       }
       tx.update(home, {
-        'zones': [...cameraZones, ...zones.map((zone) => zone.toMap())],
+        'zones': [...preserved, ...next],
       });
     });
   }

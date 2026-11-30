@@ -452,17 +452,19 @@ class _HomeShellState extends State<HomeShell> {
                       MaterialPageRoute(
                         builder: (_) => ZoneEditorScreen(
                           homeName: home.name,
-                          initialZones: home.zones
-                              .where((zone) => zone.cameraId == null)
-                              .toList(),
+                          initialZones: home.zones,
+                          cameras: widget.isPreview
+                              ? null
+                              : widget.repo.watchHomeCameras(widget.homeId),
                           bridge: widget.bridge,
                           cloudModel: widget.config.cloudFastModel,
                           canSaveToHome: !widget.isPreview,
-                          onSaveZones: (zones) async {
+                          onSaveZones: (zones, cameraId) async {
                             if (widget.isPreview) return;
                             await widget.repo.updateZones(
                               homeId: widget.homeId,
                               zones: zones,
+                              cameraId: cameraId,
                             );
                           },
                         ),

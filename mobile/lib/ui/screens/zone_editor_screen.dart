@@ -6,35 +6,41 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../ai/zone_detector.dart';
 import '../../models/home.dart';
+import '../../models/home_camera.dart';
 import '../../services/hybrid_ai_bridge.dart';
 import '../theme.dart';
 
 /// Interactive Room Zone Editor shared across iOS and Android.
 ///
 /// Supports:
+/// - Selecting a synced Hub camera so snapshots and zones are scoped per room
+///   (`cameraId`) without manually typing camera URLs.
 /// - Viewing, drawing (drag-to-box), deleting, and saving normalized `0..1` zones
-///   directly to Firestore `homes/{homeId}.zones` (live-synced to Web Hub).
-/// - Optional LAN-only single snapshot fetch from local `go2rtc`
-///   (`http://<HUB_LAN_IP>:1984/api/frame.jpeg?src=living_room`).
-/// - One-tap "Auto-detect with AI" via Firebase AI Logic (on-device when available,
+///   to Firestore `homes/{homeId}.zones` (live-synced to Web Hub).
+/// - One-tap "Auto-detect AI" via Firebase AI Logic (on-device when available,
 ///   cloud Gemini fallback).
 class ZoneEditorScreen extends StatefulWidget {
   const ZoneEditorScreen({
     super.key,
     required this.homeName,
     required this.initialZones,
+    this.cameras,
     required this.bridge,
     required this.cloudModel,
     required this.onSaveZones,
     this.canSaveToHome = true,
+    this.snapshotFetcher,
   });
 
   final String homeName;
   final List<HomeZone> initialZones;
+  final Stream<List<HomeCamera>>? cameras;
   final HybridAiPort bridge;
   final String cloudModel;
-  final Future<void> Function(List<HomeZone> zones) onSaveZones;
+  final Future<void> Function(List<HomeZone> zones, String? cameraId)
+      onSaveZones;
   final bool canSaveToHome;
+  final Future<Uint8List> Function(Uri uri)? snapshotFetcher;
 
   @override
   State<ZoneEditorScreen> createState() => _ZoneEditorScreenState();
@@ -50,16 +56,18 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     ('normal', 'Normal', 'Standard room area'),
   ];
 
-  late List<HomeZone> _zones;
+  late List<HomeZone> _allZones;
+  StreamSubscription<List<HomeCamera>>? _camerasSub;
+  List<HomeCamera> _cameras = const [];
+  String? _selectedCameraId;
+  int _snapshotRequestId = 0;
+
   final _nameController = TextEditingController();
   final _snapshotUrlController = TextEditingController();
   String _selectedType = 'bed';
   String? _activeZoneId;
   Uint8List? _snapshotBytes;
   bool _loadingSnapshot = false;
-  bool _livePreview = false;
-  bool _liveFrameInFlight = false;
-  Timer? _liveTimer;
   bool _detecting = false;
   bool _saving = false;
   String? _statusMessage;
@@ -68,73 +76,75 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
   Offset? _dragStart;
   Offset? _dragCurrent;
 
+  HomeCamera? get _selectedCamera {
+    final id = _selectedCameraId;
+    if (id == null) return null;
+    for (final camera in _cameras) {
+      if (camera.id == id) return camera;
+    }
+    return null;
+  }
+
+  List<HomeZone> get _visibleZones =>
+      _allZones.where((z) => z.cameraId == _selectedCameraId).toList();
+
+  void _replaceVisibleZones(List<HomeZone> next) {
+    final others = _allZones.where((z) => z.cameraId != _selectedCameraId);
+    _allZones = [...others, ...next];
+  }
+
   @override
   void initState() {
     super.initState();
-    _zones = List<HomeZone>.from(widget.initialZones);
+    _allZones = List<HomeZone>.from(widget.initialZones);
     _loadSavedSnapshotUrl();
+    _camerasSub = widget.cameras?.listen(
+      _onCamerasUpdated,
+      onError: (Object _) {},
+    );
   }
 
   @override
   void dispose() {
-    _stopLivePreview();
+    unawaited(_camerasSub?.cancel());
     _nameController.dispose();
     _snapshotUrlController.dispose();
     super.dispose();
   }
 
-  void _stopLivePreview() {
-    _liveTimer?.cancel();
-    _liveTimer = null;
-    _livePreview = false;
-  }
-
-  Future<void> _toggleLivePreview() async {
-    if (_livePreview) {
-      setState(() {
-        _stopLivePreview();
-        _statusMessage = 'Live camera preview paused.';
-      });
-      return;
-    }
-    final ok = await _fetchLocalSnapshot(silentSuccess: true);
-    if (!ok || !mounted) return;
+  void _onCamerasUpdated(List<HomeCamera> cameras) {
+    if (!mounted) return;
+    final previousId = _selectedCameraId;
+    final hasCurrent = cameras.any((c) => c.id == previousId);
+    final nextCamera = hasCurrent
+        ? cameras.firstWhere((c) => c.id == previousId)
+        : (cameras.isNotEmpty ? cameras.first : null);
+    final switched = nextCamera?.id != previousId;
     setState(() {
-      _livePreview = true;
-      _statusMessage =
-          'Live Wi-Fi camera view active (~2 fps, 0 B uploaded). Zones shown live on top.';
+      _cameras = cameras;
+      _selectedCameraId = nextCamera?.id;
+      if (switched) {
+        _activeZoneId = null;
+        _snapshotBytes = null;
+        _statusMessage = null;
+      }
     });
-    _liveTimer?.cancel();
-    _liveTimer = Timer.periodic(const Duration(milliseconds: 450), (_) {
-      if (!mounted || !_livePreview || _liveFrameInFlight) return;
-      _pollLiveFrame();
-    });
+    if (switched && nextCamera != null) {
+      unawaited(
+        _fetchSnapshotFromUri(nextCamera.snapshotUrl, silentSuccess: true),
+      );
+    }
   }
 
-  Future<void> _pollLiveFrame() async {
-    final rawUrl = _snapshotUrlController.text.trim();
-    final uri = Uri.tryParse(rawUrl);
-    if (uri == null || !uri.hasScheme || !uri.hasAuthority) return;
-    _liveFrameInFlight = true;
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
-    try {
-      final req = await client.getUrl(uri);
-      final resp = await req.close().timeout(const Duration(seconds: 4));
-      if (resp.statusCode == 200) {
-        final chunks = <int>[];
-        await for (final chunk in resp) {
-          chunks.addAll(chunk);
-        }
-        if (mounted && chunks.isNotEmpty) {
-          setState(() => _snapshotBytes = Uint8List.fromList(chunks));
-        }
-      }
-    } catch (_) {
-      // Keep last good frame on transient Wi-Fi drop.
-    } finally {
-      client.close(force: true);
-      _liveFrameInFlight = false;
-    }
+  void _selectCamera(HomeCamera camera) {
+    if (_selectedCameraId == camera.id) return;
+    setState(() {
+      _selectedCameraId = camera.id;
+      _activeZoneId = null;
+      _snapshotBytes = null;
+      _statusMessage = null;
+    });
+    unawaited(_fetchSnapshotFromUri(camera.snapshotUrl, silentSuccess: true));
   }
 
   Future<void> _loadSavedSnapshotUrl() async {
@@ -145,7 +155,68 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     }
   }
 
+  Future<Uint8List> _defaultFetchSnapshot(Uri uri) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final req = await client.getUrl(uri);
+      final resp = await req.close().timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) {
+        throw HttpException('HTTP ${resp.statusCode}');
+      }
+      final chunks = <int>[];
+      await for (final chunk in resp) {
+        chunks.addAll(chunk);
+      }
+      return Uint8List.fromList(chunks);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<bool> _fetchSnapshotFromUri(
+    Uri uri, {
+    bool silentSuccess = false,
+  }) async {
+    final reqId = ++_snapshotRequestId;
+    setState(() {
+      _loadingSnapshot = true;
+      if (!silentSuccess) _statusMessage = null;
+    });
+
+    try {
+      final fetcher = widget.snapshotFetcher ?? _defaultFetchSnapshot;
+      final bytes = await fetcher(uri);
+      if (!mounted || reqId != _snapshotRequestId) return false;
+      setState(() {
+        _snapshotBytes = bytes;
+        if (!silentSuccess) {
+          _statusMessage =
+              'Snapshot refreshed. Drag on the image to draw zones or tap Auto-detect AI.';
+        }
+      });
+      return true;
+    } catch (e) {
+      if (!mounted || reqId != _snapshotRequestId) return false;
+      setState(() {
+        _statusMessage =
+            'Could not load room snapshot on home Wi-Fi ($e). Make sure your phone and Hub are on the same Wi-Fi.';
+      });
+      return false;
+    } finally {
+      if (mounted && reqId == _snapshotRequestId) {
+        setState(() => _loadingSnapshot = false);
+      }
+    }
+  }
+
   Future<bool> _fetchLocalSnapshot({bool silentSuccess = false}) async {
+    final camera = _selectedCamera;
+    if (camera != null) {
+      return _fetchSnapshotFromUri(
+        camera.snapshotUrl,
+        silentSuccess: silentSuccess,
+      );
+    }
     final rawUrl = _snapshotUrlController.text.trim();
     if (rawUrl.isEmpty) {
       setState(() {
@@ -159,46 +230,9 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
       setState(() => _statusMessage = 'Invalid snapshot URL.');
       return false;
     }
-
-    setState(() {
-      _loadingSnapshot = true;
-      _statusMessage = null;
-    });
-
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_snapshotPrefKey, rawUrl);
-
-      final req = await client.getUrl(uri);
-      final resp = await req.close().timeout(const Duration(seconds: 8));
-      if (resp.statusCode != 200) {
-        throw HttpException('HTTP ${resp.statusCode}');
-      }
-      final chunks = <int>[];
-      await for (final chunk in resp) {
-        chunks.addAll(chunk);
-      }
-      if (!mounted) return false;
-      setState(() {
-        _snapshotBytes = Uint8List.fromList(chunks);
-        if (!silentSuccess) {
-          _statusMessage =
-              'Loaded local room snapshot. Tap Live View, Auto-detect AI, or drag to draw zones.';
-        }
-      });
-      return true;
-    } catch (e) {
-      if (!mounted) return false;
-      setState(() {
-        _statusMessage =
-            'Could not reach local go2rtc snapshot ($e). Make sure your phone and Hub are on the same Wi-Fi.';
-      });
-      return false;
-    } finally {
-      client.close(force: true);
-      if (mounted) setState(() => _loadingSnapshot = false);
-    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_snapshotPrefKey, rawUrl);
+    return _fetchSnapshotFromUri(uri, silentSuccess: silentSuccess);
   }
 
   Future<void> _autoDetectZones() async {
@@ -206,7 +240,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     if (bytes == null || bytes.isEmpty) {
       setState(() {
         _statusMessage =
-            'Load a local room snapshot from go2rtc first so AI can see your room.';
+            'Load a room snapshot first so AI can see your room.';
       });
       return;
     }
@@ -232,14 +266,26 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
         });
         return;
       }
+      final scoped = out.zones
+          .map(
+            (z) => HomeZone(
+              id: z.id,
+              name: z.name,
+              type: z.type,
+              points: z.points,
+              cameraId: _selectedCameraId,
+              overlapGroup: z.overlapGroup,
+            ),
+          )
+          .toList();
       setState(() {
-        _zones = out.zones;
-        _activeZoneId = out.zones.first.id;
+        _replaceVisibleZones(scoped);
+        _activeZoneId = scoped.first.id;
         final via = out.source == 'on_device'
             ? 'on-device AI'
             : 'Gemini (Firebase AI Logic)';
         _statusMessage =
-            'Detected ${out.zones.length} zones via $via (${out.latencyMs} ms). Review and tap Save.';
+            'Detected ${scoped.length} zones via $via (${out.latencyMs} ms). Review and tap Save.';
       });
     } finally {
       if (mounted) setState(() => _detecting = false);
@@ -268,6 +314,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
       id: 'zone-${DateTime.now().millisecondsSinceEpoch}',
       name: typedName.isNotEmpty ? typedName : defaultLabel,
       type: _selectedType,
+      cameraId: _selectedCameraId,
       points: [
         [x1, y1],
         [x2, y1],
@@ -276,7 +323,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
       ],
     );
     setState(() {
-      _zones = [..._zones, zone];
+      _allZones = [..._allZones, zone];
       _activeZoneId = zone.id;
       _nameController.clear();
       _statusMessage = 'Added "${zone.name}" zone. Tap Save to sync with Hub.';
@@ -284,17 +331,21 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
   }
 
   Future<void> _save() async {
+    final zonesToSave = _visibleZones;
+    final camera = _selectedCamera;
     setState(() {
       _saving = true;
       _statusMessage = null;
     });
     try {
-      await widget.onSaveZones(_zones);
+      await widget.onSaveZones(zonesToSave, _selectedCameraId);
       if (!mounted) return;
+      final scopeLabel =
+          camera != null ? '${camera.name} in ${widget.homeName}' : widget.homeName;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Saved ${_zones.length} room zone${_zones.length == 1 ? '' : 's'} to ${widget.homeName}.',
+            'Saved ${zonesToSave.length} room zone${zonesToSave.length == 1 ? '' : 's'} for $scopeLabel.',
           ),
         ),
       );
@@ -312,6 +363,9 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleZones = _visibleZones;
+    final selectedCamera = _selectedCamera;
+
     return Scaffold(
       backgroundColor: LookoutTheme.surfaceBg,
       appBar: AppBar(
@@ -352,7 +406,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
             const SizedBox(height: 12),
           ],
 
-          // Local Wi-Fi go2rtc snapshot + Auto-detect card
+          // Camera selector (when synced from Hub) or manual snapshot URL fallback
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -363,32 +417,55 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Local Camera Snapshot (Optional · Wi-Fi Only)',
-                  style: TextStyle(
+                Text(
+                  _cameras.isNotEmpty
+                      ? 'Camera Room (Wi-Fi Snapshot)'
+                      : 'Local Camera Snapshot (Optional · Wi-Fi Only)',
+                  style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     color: LookoutTheme.ink,
                   ),
                 ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _snapshotUrlController,
-                  decoration: const InputDecoration(
-                    hintText:
-                        'http://<HUB_IP>:1984/api/frame.jpeg?src=living_room',
-                    isDense: true,
-                    border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                if (_cameras.isNotEmpty) ...[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _cameras.map((camera) {
+                      final selected = camera.id == _selectedCameraId;
+                      return ChoiceChip(
+                        label: Text(camera.name),
+                        selected: selected,
+                        onSelected: (_) => _selectCamera(camera),
+                      );
+                    }).toList(),
                   ),
-                  style: const TextStyle(fontSize: 12),
-                ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Snapshots stay on your home Wi-Fi. Use the camera icon on the home bar for live video.',
+                    style: TextStyle(fontSize: 11, color: LookoutTheme.muted),
+                  ),
+                ] else ...[
+                  TextField(
+                    controller: _snapshotUrlController,
+                    decoration: const InputDecoration(
+                      hintText:
+                          'http://<HUB_IP>:1984/api/frame.jpeg?src=living_room',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed:
-                            _loadingSnapshot ? null : _toggleLivePreview,
+                        onPressed: _loadingSnapshot
+                            ? null
+                            : () => _fetchLocalSnapshot(),
                         icon: _loadingSnapshot
                             ? const SizedBox(
                                 width: 14,
@@ -396,13 +473,12 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                                 child:
                                     CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : Icon(
-                                _livePreview
-                                    ? Icons.pause_circle_outline
-                                    : Icons.videocam_outlined,
-                                size: 17,
-                              ),
-                        label: Text(_livePreview ? 'Pause Live' : 'Live View'),
+                            : const Icon(Icons.refresh_rounded, size: 17),
+                        label: Text(
+                          _cameras.isNotEmpty
+                              ? 'Refresh snapshot'
+                              : 'Load snapshot',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -466,13 +542,17 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                             gaplessPlayback: true,
                           )
                         else
-                          const Center(
+                          Center(
                             child: Padding(
-                              padding: EdgeInsets.all(20),
+                              padding: const EdgeInsets.all(20),
                               child: Text(
-                                'Drag anywhere to draw a zone box\n(or load a local go2rtc snapshot above)',
+                                _loadingSnapshot
+                                    ? 'Loading room snapshot…'
+                                    : selectedCamera != null
+                                        ? 'Drag anywhere to draw a zone box for ${selectedCamera.name}\n(tap Refresh snapshot on home Wi-Fi to load the room image)'
+                                        : 'Drag anywhere to draw a zone box\n(or load a local go2rtc snapshot above)',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   color: Colors.white60,
                                   fontSize: 12,
                                 ),
@@ -481,7 +561,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                           ),
                         CustomPaint(
                           painter: _ZonesPainter(
-                            zones: _zones,
+                            zones: visibleZones,
                             activeZoneId: _activeZoneId,
                             dragStart: _dragStart,
                             dragCurrent: _dragCurrent,
@@ -549,7 +629,9 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
           Row(
             children: [
               Text(
-                'Configured Zones (${_zones.length})',
+                selectedCamera != null
+                    ? '${selectedCamera.name} Zones (${visibleZones.length})'
+                    : 'Configured Zones (${visibleZones.length})',
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -557,10 +639,10 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                 ),
               ),
               const Spacer(),
-              if (_zones.isNotEmpty)
+              if (visibleZones.isNotEmpty)
                 TextButton(
                   onPressed: () => setState(() {
-                    _zones = [];
+                    _replaceVisibleZones(const []);
                     _activeZoneId = null;
                   }),
                   child: const Text(
@@ -571,7 +653,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          if (_zones.isEmpty)
+          if (visibleZones.isEmpty)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -585,36 +667,40 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
               ),
             )
           else
-            ..._zones.map(
-              (z) => Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
+            ...visibleZones.map(
+              (z) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
                   color: LookoutTheme.cardBg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: _activeZoneId == z.id
-                        ? LookoutTheme.primary
-                        : LookoutTheme.border,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                      color: _activeZoneId == z.id
+                          ? LookoutTheme.primary
+                          : LookoutTheme.border,
+                    ),
                   ),
-                ),
-                child: ListTile(
-                  dense: true,
-                  onTap: () => setState(() => _activeZoneId = z.id),
-                  title: Text(
-                    z.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    '${z.type} · ${z.points.length} corners',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline,
-                        color: LookoutTheme.urgent, size: 20),
-                    onPressed: () => setState(() {
-                      _zones = _zones.where((e) => e.id != z.id).toList();
-                      if (_activeZoneId == z.id) _activeZoneId = null;
-                    }),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    dense: true,
+                    onTap: () => setState(() => _activeZoneId = z.id),
+                    title: Text(
+                      z.name,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      '${z.type} · ${z.points.length} corners',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline,
+                          color: LookoutTheme.urgent, size: 20),
+                      onPressed: () => setState(() {
+                        _allZones =
+                            _allZones.where((e) => e.id != z.id).toList();
+                        if (_activeZoneId == z.id) _activeZoneId = null;
+                      }),
+                    ),
                   ),
                 ),
               ),

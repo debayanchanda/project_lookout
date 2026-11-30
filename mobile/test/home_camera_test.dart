@@ -15,6 +15,10 @@ void main() {
     expect(camera?.signalUrl.host, 'lookout.local');
     expect(camera?.signalUrl.port, 1984);
     expect(camera?.signalUrl.queryParameters, {'src': 'hallway_north'});
+    expect(
+      camera?.snapshotUrl.toString(),
+      'http://lookout.local:1984/api/frame.jpeg?src=hallway_north',
+    );
   });
 
   test('rejects invalid or credential-bearing Hub origins', () {

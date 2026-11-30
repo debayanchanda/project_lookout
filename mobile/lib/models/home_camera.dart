@@ -9,6 +9,9 @@ class HomeCamera {
   final String name;
   final Uri signalUrl;
 
+  /// Local go2rtc JPEG snapshot URL for this camera (Wi-Fi only).
+  Uri get snapshotUrl => signalUrl.replace(path: '/api/frame.jpeg');
+
   static final _streamPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
   static final _originPattern = RegExp(
     r'^https?://[a-z0-9.-]+(?::[0-9]{1,5})?/?$',
