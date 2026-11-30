@@ -236,6 +236,7 @@ class _HomeShellState extends State<HomeShell> {
           userEmail: widget.userEmail,
           availableHomeIds: widget.availableHomeIds,
           onSelectHome: widget.onSelectHome,
+          pushService: widget.pushService,
           demoController: widget.demoController,
           onSignOut: _signOut,
           onOpenSmokeTest: widget.onOpenSmokeTest,

@@ -23,6 +23,25 @@ class PushService {
   String? _activeToken;
   String? _activeHomeId;
   String? _activeUid;
+  String _permissionLabel = 'unknown';
+  bool? _hasApnsToken;
+  String? _lastError;
+
+  String? get activeToken => _activeToken;
+  String get permissionLabel => _permissionLabel;
+  bool? get hasApnsToken => _hasApnsToken;
+  String? get lastError => _lastError;
+
+  Future<void> refreshRegistration() async {
+    final homeId = _activeHomeId;
+    final uid = _activeUid;
+    if (homeId == null || uid == null) return;
+    await initForHome(
+      homeId: homeId,
+      uid: uid,
+      onAlertTap: (_) {},
+    );
+  }
 
   Future<void> _ensureLocalNotifications(
     void Function(String alertId) onAlertTap,
@@ -67,6 +86,8 @@ class PushService {
         sound: true,
         criticalAlert: false,
       );
+      _permissionLabel = settings.authorizationStatus.name;
+      _lastError = null;
       debugPrint('Push authorizationStatus: ${settings.authorizationStatus}');
 
       // Enable foreground OS banners + sound on iOS.
@@ -83,7 +104,8 @@ class PushService {
           await Future<void>.delayed(const Duration(seconds: 2));
           apns = await _messaging.getAPNSToken();
         }
-        debugPrint('iOS APNs token present: ${apns != null}');
+        _hasApnsToken = apns != null && apns.isNotEmpty;
+        debugPrint('iOS APNs token present: $_hasApnsToken');
       }
 
       // ignore: deprecated_member_use
@@ -151,6 +173,7 @@ class PushService {
         onAlertTap(initAlertId);
       }
     } catch (e) {
+      _lastError = e.toString();
       debugPrint('PushService init note (falling back to live Firestore): $e');
     }
   }
@@ -159,6 +182,7 @@ class PushService {
     try {
       await repo.registerFcmToken(homeId: homeId, uid: uid, token: token);
     } catch (e) {
+      _lastError = 'Firestore token save failed: $e';
       debugPrint('registerFcmToken note: $e');
     }
   }
