@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { MousePointer2, Pause, Play, RotateCcw, ArrowRight } from 'lucide-react';
+import { MousePointer2, Pause, Play, RotateCcw, LockKeyhole, Eye, Sparkles } from 'lucide-react';
 import { LookoutMark, LookoutWordmark } from '@/ui/LookoutBrand';
+import { useModelPreparation } from '@/ai/useModelPreparation';
 import './walkthrough.css';
 import { DEMO_BED_POINTS } from '@/vision/source';
 
 export const TOUR_STEPS = [
-  { id:'intro', title:'Start with your camera', text:'This is the actual sandbox. First, mark the bed so resting there is expected.', target:'[data-guide="mark-area"]', ms:2200 },
+  { id:'intro', title:'Start with a demo clip', text:'Start with a provided demo clip. Mark the bed so resting there is expected.', target:'[data-guide="mark-area"]', ms:2200 },
   { id:'draw', title:'Mark a resting area', text:'Open the area tool, give it a name, and choose what it represents.', target:'[data-guide="area-name"]', ms:1300 },
   { id:'name', title:'Name it “Bed”', text:'These are the same controls you will use yourself.', target:'[data-guide="area-name"]', ms:1300 },
   { id:'purpose', title:'Choose Bed', text:'A low posture inside this area is treated as resting.', target:'[data-guide="area-purpose"]', ms:1500 },
@@ -26,6 +27,7 @@ export const TOUR_STEPS = [
 ] as const;
 export type TourAction = typeof TOUR_STEPS[number]['id'];
 export interface GuidedTourProps {
+  active?: boolean; autoStart?: boolean; children?: ReactNode;
   strictLocal?: boolean;
   ready:boolean; error:string|null; hasAlert:boolean; clipEnded:boolean;
   run:(action:TourAction)=>void|Promise<void>;
@@ -35,90 +37,136 @@ export interface GuidedTourProps {
 }
 
 /** Automates real component actions; never creates sample detections or alert records. */
-export function GuidedTour(props:GuidedTourProps) {
-  const [index,setIndex]=useState(0),[playing,setPlaying]=useState(false),[failure,setFailure]=useState<string|null>(null);
-  const [cursor,setCursor]=useState<{x:number;y:number}|null>(null);
-  const elapsed=useRef(0),entered=useRef(-1),pending=useRef(false),latest=useRef(props),mounted=useRef(true);
-  latest.current=props;
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const step=TOUR_STEPS[index],complete=!step;
-  useEffect(()=>{elapsed.current=0;},[index]);
-  useEffect(()=>{
-    const sync=()=>latest.current.onPlayback(playing && props.ready && !failure && !props.error && !complete && !document.hidden,step?.id);
-    sync();document.addEventListener("visibilitychange",sync);
-    return()=>document.removeEventListener("visibilitychange",sync);
-  },[playing,props.ready,props.error,failure,complete,step?.id]);
-  useEffect(()=>{
-    if(!playing || !props.ready || complete || failure || props.error)return;
-    let advanced=false,last=performance.now();
-    const tick=window.setInterval(()=>{
-      const now=performance.now(),delta=Math.min(250,now-last);last=now;
-      if(document.hidden || advanced)return;
-      if(entered.current!==index){
-        entered.current=index;pending.current=true;
-        Promise.resolve().then(()=>latest.current.run(step.id)).catch(e=>{if(mounted.current)setFailure(e instanceof Error?e.message:'This step could not finish.');}).finally(()=>{pending.current=false;});
+export function GuidedTour(props: GuidedTourProps) {
+  const { active = true, autoStart = false } = props;
+  const { state: model, prepare } = useModelPreparation();
+  const [index, setIndex] = useState(0);
+  const [started, setStarted] = useState(autoStart);
+  const [playing, setPlaying] = useState(autoStart);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const elapsed = useRef(0), entered = useRef(-1), pending = useRef(false);
+  const latest = useRef(props), mounted = useRef(true);
+  latest.current = props;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const step = TOUR_STEPS[index], complete = !step;
+  useEffect(() => { elapsed.current = 0; }, [index]);
+  useEffect(() => {
+    if (!active) return;
+    const sync = () => latest.current.onPlayback(playing && props.ready && !failure && !props.error && !complete && !document.hidden, step?.id);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, [active, playing, props.ready, props.error, failure, complete, step?.id]);
+  useEffect(() => {
+    if (!active || !playing || !props.ready || complete || failure || props.error) return;
+    let advanced = false, last = performance.now();
+    const tick = window.setInterval(() => {
+      const now = performance.now(), delta = Math.min(250, now - last); last = now;
+      if (document.hidden || advanced) return;
+      if (entered.current !== index) {
+        entered.current = index; pending.current = true;
+        Promise.resolve().then(() => { if (mounted.current) return latest.current.run(step.id); })
+          .catch(e => { if (mounted.current) setFailure(e instanceof Error ? e.message : 'This step could not finish.'); })
+          .finally(() => { pending.current = false; });
         return;
       }
-      if(pending.current)return;
-      elapsed.current+=delta;
-      if('waitForAlert' in step){
-        if(latest.current.hasAlert){advanced=true;setIndex(index+1);}
-        else if((latest.current.clipEnded && elapsed.current>18000)||elapsed.current>35000)setFailure('The clip finished without an alert. Nothing has been fabricated. Restart to retry detection, or take control to inspect the activity.');
-      } else if(elapsed.current>=step.ms){advanced=true;setIndex(index+1);}
-    },100);
-    return()=>clearInterval(tick);
-  },[index,playing,props.ready,props.error,complete,failure,step]);
-  useEffect(()=>{
-    if(!step || !playing || !props.ready){setCursor(null);return;}
-    let scrolled=false;
-    const locate=()=>{
-      const target=document.querySelector<HTMLElement>(step.target);
-      if(!target){setCursor(null);return;}
-      if(!scrolled){target.scrollIntoView({behavior:'smooth',block:'center'});scrolled=true;}
-      const r=target.getBoundingClientRect();
-      setCursor({x:r.left+r.width*('x' in step?step.x:.6),y:r.top+r.height*('y' in step?step.y:.55)});
+      if (pending.current) return;
+      elapsed.current += delta;
+      if ('waitForAlert' in step) {
+        if (latest.current.hasAlert) { advanced = true; setIndex(index + 1); }
+        else if ((latest.current.clipEnded && elapsed.current > 18000) || elapsed.current > 35000)
+          setFailure('The clip finished without an alert. Restart to retry detection, or choose Try it yourself to inspect the activity.');
+      } else if (elapsed.current >= step.ms) { advanced = true; setIndex(index + 1); }
+    }, 100);
+    return () => clearInterval(tick);
+  }, [active, index, playing, props.ready, props.error, complete, failure, step]);
+  useEffect(() => {
+    if (!active || !step || !playing || !props.ready) { setCursor(null); return; }
+    let scrolled = false;
+    const locate = () => {
+      const target = viewport.current?.querySelector<HTMLElement>(step.target);
+      if (!target || !screen.current || !viewport.current) { setCursor(null); return; }
+      const bounds = screen.current.getBoundingClientRect();
+      const targetBounds = target.getBoundingClientRect();
+      // Scroll only the app inside the frame, leaving the demo controls in place.
+      // Fixed incident previews are already contained by .demo-screen.
+      if (!scrolled) {
+        const fixed = getComputedStyle(target).position === 'fixed';
+        if (!fixed) viewport.current.scrollTo({
+          top: viewport.current.scrollTop + targetBounds.top - bounds.top - Math.max(80, (bounds.height - targetBounds.height) / 2),
+          behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        });
+        scrolled = true;
+      }
+      const r = target.getBoundingClientRect();
+      const x = r.left - bounds.left + r.width * ('x' in step ? step.x : .6);
+      const y = r.top - bounds.top + r.height * ('y' in step ? step.y : .55);
+      setCursor(x >= 0 && y >= 0 && x <= bounds.width && y <= bounds.height ? { x, y } : null);
     };
-    const timer=window.setInterval(locate,150);locate();
-    return()=>clearInterval(timer);
-  },[index,step,playing,props.ready]);
-  const problem=failure||props.error;
-  return <>
-    <header data-guide-control className="sticky top-0 z-[90] border-b border-[#E5E1D8] bg-white shadow-sm">
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-3">
-        <Link to="/" className="flex items-center gap-2 font-bold text-slate-900">
-          <LookoutMark size={24} />
-          <LookoutWordmark width={72} />
-          <span className="ml-2 border-l border-stone-300 pl-3 text-sm font-normal text-slate-500">Guided demo</span>
-        </Link>
-        <div className="flex items-center gap-2">
-          {!complete && (
-            <button
-              data-guide-control
-              onClick={() => {
-                if (!playing) props.onStartGesture?.();
-                setPlaying(!playing);
-              }}
-              disabled={!!problem}
-              className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold disabled:opacity-40 ${
-                playing
-                  ? 'border-stone-300 text-slate-900 hover:bg-stone-50'
-                  : 'border-teal-700 bg-teal-700 text-white hover:bg-teal-800'
-              }`}
-            >
-              {playing ? <Pause size={16} /> : <Play size={16} />}
-              <span>{playing ? 'Pause' : 'Play demo'}</span>
-            </button>
-          )}
-          <button data-guide-control onClick={props.onRestart} className="flex items-center gap-2 px-3 py-2 text-sm font-semibold"><RotateCcw size={16}/><span className="hidden sm:inline">Restart</span></button>
-          <button data-guide-control onClick={props.onTakeControl} className="flex items-center gap-2 rounded-lg bg-teal-800 px-4 py-2.5 text-sm font-semibold text-white">Try it yourself<ArrowRight size={16}/></button>
-        </div>
+    const timer = window.setInterval(locate, 150); locate();
+    return () => clearInterval(timer);
+  }, [active, index, step, playing, props.ready]);
+  const problem = failure || props.error;
+  const prepareFromGesture = () => {
+    if (['checking', 'downloadable', 'error'].includes(model.status)) void prepare();
+    props.onStartGesture?.();
+  };
+  const modelMessage = model.status === 'ready' ? (model.detail ? 'Gemini Nano available' : 'Gemini Nano ready')
+    : model.status === 'downloadable' ? 'Start the demo to download Gemini Nano'
+    : model.status === 'unavailable' ? 'Gemini Nano unavailable in this browser'
+    : model.status === 'error' ? 'Gemini Nano could not prepare'
+    : model.status === 'checking' ? 'Checking Gemini Nano…'
+    : model.status === 'warming' ? 'Warming up Gemini Nano…'
+    : `Preparing Gemini Nano${model.progress === undefined ? '…' : ` · ${model.progress}%`}`;
+
+  return <div className={active ? 'demo-page' : undefined}>
+    {active && <header data-guide-control className="demo-intro">
+      <div className="demo-intro-copy">
+        <Link to="/" aria-label="Lookout home" className="demo-brand"><LookoutMark size={23} /><LookoutWordmark width={82} /><span>DEMO</span></Link>
+        <h1>See Lookout in action.</h1>
+        <p>From setting up a room to checking on a loved one. Watch the walkthrough, then try it yourself.</p>
       </div>
-    </header>
-    {playing && props.ready && cursor && !complete && !problem && <div aria-hidden="true" className="guide-pointer pointer-events-none fixed z-[85]" style={{left:cursor.x,top:cursor.y}}><MousePointer2 className="h-7 w-7 fill-white text-slate-950 drop-shadow-lg"/><span className="guide-click"/></div>}
-    <aside aria-label="Walkthrough narration" className="fixed inset-x-3 bottom-3 z-[90] mx-auto max-w-3xl rounded-xl border border-teal-800 bg-[#123d36] px-5 py-4 text-white shadow-2xl sm:inset-x-6">
-      <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-wider text-teal-200"><span>{complete?'You’re ready to take over':!props.ready?'Preparing the actual app':('Step '+(index+1)+' / '+TOUR_STEPS.length)}</span><span>Live walkthrough · {props.strictLocal ? 'local only' : 'hybrid AI'}</span></div>
-      <h1 className="mt-1.5 text-base font-semibold" aria-live="polite">{problem?'This run needs attention':complete?'Continue on this same screen':!props.ready?'Loading camera and vision model…':step.title}</h1>
-      <p className="mt-1 text-sm leading-relaxed text-teal-50">{problem || (complete?'Your area, incident, acknowledgement, and answers are still here. Choose Try it yourself to use the controls.':!playing?(index===0?'Press Play demo. The cursor will use the real controls while you watch.':'Paused. '+step.text):step.text)}</p>
-    </aside>
-  </>;
+      <div className="demo-actions">
+        <div className="demo-buttons">
+          <button className="demo-primary" onClick={() => {
+            prepareFromGesture();
+            if (started || problem) props.onRestart();
+            else { setStarted(true); setPlaying(true); }
+          }}>
+            {started ? <RotateCcw size={17} /> : <Play size={17} />}
+            {started ? 'Restart demo' : 'Start demo'}
+          </button>
+          <button className="demo-secondary" onClick={() => { prepareFromGesture(); props.onTakeControl(); }}>Try it yourself</button>
+        </div>
+        <p className="demo-model-status" role="status"><Sparkles size={14} aria-hidden="true" />{modelMessage}</p>
+      </div>
+    </header>}
+    <section className={active ? 'demo-browser' : undefined} aria-label={active ? 'Lookout demo browser' : undefined}>
+      {active && <div className="demo-browser-toolbar" data-guide-control>
+        <div className="demo-window-dots" aria-hidden="true"><i /><i /><i /></div>
+        <div className="demo-address"><LockKeyhole size={13} aria-hidden="true" /><span>Lookout / Sandbox</span></div>
+        <span className="demo-view-only"><Eye size={14} aria-hidden="true" />Watch mode</span>
+      </div>}
+      <div ref={screen} className={active ? 'demo-screen' : undefined}>
+        <div ref={viewport} className={active ? 'demo-viewport' : undefined}>
+          <div className={active ? 'guided-app' : undefined} {...(active ? { inert: '' } : {})}>
+            {props.children}
+          </div>
+        </div>
+        {active && playing && props.ready && cursor && !complete && !problem && <div aria-hidden="true" className="guide-pointer" style={{ left: cursor.x, top: cursor.y }}><MousePointer2 className="h-7 w-7 fill-white text-slate-950 drop-shadow-lg" /><span className="guide-click" /></div>}
+      </div>
+      {active && <aside data-guide-control aria-label="Walkthrough narration" className="demo-narration">
+        <div className="demo-narration-main">
+          <div className="demo-step-label">{complete ? 'Walkthrough complete' : !started ? 'Your walkthrough starts here' : !props.ready ? 'Getting ready' : `Step ${index + 1} of ${TOUR_STEPS.length}`}</div>
+          <h2 aria-live="polite">{problem ? 'This run needs attention' : complete ? 'Ready to try it yourself?' : !started ? 'A closer look at everyday care.' : !props.ready ? 'Preparing the demo clip…' : step.title}</h2>
+          <p>{problem || (complete ? 'Explore the controls and see what Lookout can do with a demo clip of your choice.' : !started ? 'Press Start demo. We’ll walk through the controls, detect an incident, and show how a caregiver can respond.' : !props.ready ? 'The clip and movement model are loading. The walkthrough will begin automatically.' : !playing ? 'Paused. ' + step.text : step.text)}</p>
+        </div>
+        {started && !complete && !problem && <button className="demo-pause" onClick={() => { if (!playing) prepareFromGesture(); setPlaying(!playing); }} aria-label={playing ? 'Pause demo' : 'Resume demo'}>{playing ? <Pause size={18} /> : <Play size={18} />}{playing ? 'Pause' : 'Resume'}</button>}
+        <div className="demo-watch-note"><span><Eye size={14} aria-hidden="true" />Watch-only preview. Controls inside the frame are disabled. Choose Try it yourself to explore.</span><span>{props.strictLocal ? 'Local AI' : 'Hybrid AI'} · Provided demo clip</span></div>
+      </aside>}
+    </section>
+  </div>;
 }

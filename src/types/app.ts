@@ -89,6 +89,8 @@ export interface PoseFrame {
   poses: Landmark[][];
   /** Optional average frame luminance 0..255 for coverage monitoring. */
   meanLuma?: number;
+  /** Video frame width / height ratio (defaults to 1 when omitted). */
+  aspectRatio?: number;
 }
 
 export interface BoundingBox {

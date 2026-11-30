@@ -66,6 +66,7 @@ function computeBodyHeight(
   landmarks: Landmark[],
   shoulderMid: [number, number] | null,
   hipMid: [number, number],
+  aspectRatio: number,
 ): number {
   if (!shoulderMid) {
     return MIN_BODY_H;
@@ -80,14 +81,14 @@ function computeBodyHeight(
   if (laVis && raVis) {
     const ankleX = (la.x + ra.x) / 2;
     const ankleY = (la.y + ra.y) / 2;
-    rawH = Math.hypot(ankleX - shoulderMid[0], ankleY - shoulderMid[1]);
+    rawH = Math.hypot((ankleX - shoulderMid[0]) * aspectRatio, ankleY - shoulderMid[1]);
   } else if (laVis) {
-    rawH = Math.hypot(la.x - shoulderMid[0], la.y - shoulderMid[1]);
+    rawH = Math.hypot((la.x - shoulderMid[0]) * aspectRatio, la.y - shoulderMid[1]);
   } else if (raVis) {
-    rawH = Math.hypot(ra.x - shoulderMid[0], ra.y - shoulderMid[1]);
+    rawH = Math.hypot((ra.x - shoulderMid[0]) * aspectRatio, ra.y - shoulderMid[1]);
   } else {
     const shoulderToHip = Math.hypot(
-      hipMid[0] - shoulderMid[0],
+      (hipMid[0] - shoulderMid[0]) * aspectRatio,
       hipMid[1] - shoulderMid[1],
     );
     rawH = shoulderToHip * 2.2;
@@ -100,9 +101,10 @@ function computeTorsoAngle(
   shoulderMid: [number, number] | null,
   hipMid: [number, number],
   fallbackAngle: number,
+  aspectRatio: number,
 ): number {
   if (!shoulderMid) return fallbackAngle;
-  const dx = hipMid[0] - shoulderMid[0];
+  const dx = (hipMid[0] - shoulderMid[0]) * aspectRatio;
   const dy = hipMid[1] - shoulderMid[1];
   if (Math.hypot(dx, dy) < 1e-5) return fallbackAngle;
   const rad = Math.atan2(Math.abs(dx), dy);
@@ -147,6 +149,7 @@ function computeMotionEnergy(
   torsoAngle: number,
   bodyH: number,
   history: FeatureSample[],
+  aspectRatio: number,
 ): number {
   if (history.length === 0) {
     prevLandmarksByTrack.set(track.id, { t, landmarks: track.landmarks });
@@ -176,7 +179,7 @@ function computeMotionEnergy(
       const prv = cached.landmarks[i];
       if (!cur || !prv) continue;
       if (cur.visibility < PAIR_VIS_MIN || prv.visibility < PAIR_VIS_MIN) continue;
-      totalDisp += Math.hypot(cur.x - prv.x, cur.y - prv.y);
+      totalDisp += Math.hypot((cur.x - prv.x) * aspectRatio, cur.y - prv.y);
       count++;
     }
     if (count > 0) {
@@ -185,7 +188,7 @@ function computeMotionEnergy(
   }
 
   // Fallback when synthetic FeatureSample history is provided without prior landmark cache
-  const hipDisp = Math.hypot(hipX - prevSample.hipX, hipY - prevSample.hipY);
+  const hipDisp = Math.hypot((hipX - prevSample.hipX) * aspectRatio, hipY - prevSample.hipY);
   const angleDisp = Math.abs(torsoAngle - prevSample.torsoAngle) / 180;
   return hipDisp / (dtSec * bodyH) + angleDisp / dtSec;
 }
@@ -279,11 +282,15 @@ function classifyPosture(params: {
 export function computeFeatures(
   track: Track,
   history: FeatureSample[],
-  cfg?: { lowTorsoDeg?: number },
+  cfg?: { lowTorsoDeg?: number; aspectRatio?: number },
 ): FeatureSample {
   const t = track.lastSeenAt;
   const landmarks = track.landmarks;
   const lowTorsoDeg = cfg?.lowTorsoDeg ?? 55;
+  const aspectRatio =
+    cfg?.aspectRatio && Number.isFinite(cfg.aspectRatio) && cfg.aspectRatio > 0
+      ? cfg.aspectRatio
+      : 1;
 
   const shoulderMid = midpoint(
     landmarks,
@@ -297,14 +304,14 @@ export function computeFeatures(
 
   const hipX = hipMid[0];
   const hipY = hipMid[1];
-  const bodyH = computeBodyHeight(landmarks, shoulderMid, hipMid);
+  const bodyH = computeBodyHeight(landmarks, shoulderMid, hipMid, aspectRatio);
 
   const prevAngle = history.length > 0 ? history[history.length - 1].torsoAngle : 0;
-  const torsoAngle = computeTorsoAngle(shoulderMid, hipMid, prevAngle);
+  const torsoAngle = computeTorsoAngle(shoulderMid, hipMid, prevAngle, aspectRatio);
 
   const bboxW = Math.max(0, track.bbox.maxX - track.bbox.minX);
   const bboxH = Math.max(track.bbox.maxY - track.bbox.minY, 0.01);
-  const aspect = bboxW / bboxH;
+  const aspect = (bboxW * aspectRatio) / bboxH;
 
   const nose = landmarks[POSE_LM.NOSE];
   const headBelowHips =
@@ -339,6 +346,7 @@ export function computeFeatures(
     torsoAngle,
     bodyH,
     history,
+    aspectRatio,
   );
 
   const posture = classifyPosture({

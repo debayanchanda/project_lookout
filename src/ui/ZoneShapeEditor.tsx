@@ -31,8 +31,8 @@ export function validOutline(points: Point[]): boolean {
 }
 
 /** Edits a draft against an uncropped still frame; changes apply only on Save. */
-export function ZoneShapeEditor({ zone, image, onSave, onCancel }: {
-  zone: Zone; image: string; onSave: (zone: Zone) => void; onCancel: () => void;
+export function ZoneShapeEditor({ zone, otherZones = [], image, onSave, onCancel }: {
+  zone: Zone; otherZones?: Zone[]; image: string; onSave: (zone: Zone) => void; onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<Zone>(() => ({ ...zone, points: zone.points.map(p => [...p] as Point) }));
   const [history, setHistory] = useState<Point[][]>([]);
@@ -91,6 +91,18 @@ export function ZoneShapeEditor({ zone, image, onSave, onCancel }: {
       <div ref={surface} data-testid="outline-surface" className={`relative mx-auto w-fit max-w-full touch-none select-none ${image ? '' : 'aspect-video w-full'}`}>
         {image && <img src={image} alt="Camera frame for adjusting this area" draggable={false} className="block max-h-[55vh] max-w-full"/>}
         <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
+          {otherZones.map(other => (
+            <polygon
+              key={other.id}
+              points={other.points.map(([x, y]) => `${x * 100},${y * 100}`).join(' ')}
+              fill="rgba(148,163,184,.12)"
+              stroke="rgba(203,213,225,.55)"
+              strokeWidth="1.5"
+              strokeDasharray="4 3"
+              vectorEffect="non-scaling-stroke"
+              className="pointer-events-none"
+            />
+          ))}
           <polygon role="button" aria-label="Move entire area" tabIndex={0} points={draft.points.map(([x,y]) => `${x*100},${y*100}`).join(' ')} fill="rgba(20,184,166,.25)" stroke={valid ? '#2dd4bf' : '#fb7185'} strokeWidth="2" vectorEffect="non-scaling-stroke" className="cursor-move outline-none focus:stroke-white" onPointerDown={e => begin(e,null)} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onKeyDown={e => key(e,null)}/>
         </svg>
         {draft.points.map(([x,y], i) => {

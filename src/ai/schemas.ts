@@ -44,14 +44,37 @@ export type {
   VisualRuleOutput,
 };
 
-export interface ZoneSuggestionOutput {
-  zones: Array<{name:string;type:'normal'|'bed'|'sofa'|'exit'|'ignore';points:Array<{x:number;y:number}>;confidence:'confident'|'uncertain'}>;
+export interface ZoneSuggestionItem {
+  name: string;
+  type: 'normal' | 'bed' | 'sofa' | 'exit' | 'ignore';
+  points?: Array<{ x: number; y: number }>;
+  box_2d?: [number, number, number, number];
+  confidence: 'confident' | 'uncertain';
 }
-const zoneSuggestionZod: ZodType<ZoneSuggestionOutput> = z.object({zones:z.array(z.object({
-  name:z.string().min(1).max(80),type:z.enum(['normal','bed','sofa','exit','ignore']),
-  points:z.array(z.object({x:z.number().finite().min(0).max(1),y:z.number().finite().min(0).max(1)}).strict()).min(3).max(8),
-  confidence:z.enum(['confident','uncertain']),
-}).strict()).max(8)}).strict();
+export interface ZoneSuggestionOutput {
+  zones: ZoneSuggestionItem[];
+}
+const zoneSuggestionZod: ZodType<ZoneSuggestionOutput> = z.object({
+  zones: z.array(
+    z.object({
+      name: z.string().min(1).max(80),
+      type: z.enum(['normal', 'bed', 'sofa', 'exit', 'ignore']),
+      points: z.array(
+        z.object({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }).strict(),
+      ).min(3).max(8).optional(),
+      box_2d: z.tuple([
+        z.number().finite().min(0).max(1000),
+        z.number().finite().min(0).max(1000),
+        z.number().finite().min(0).max(1000),
+        z.number().finite().min(0).max(1000),
+      ]).optional(),
+      confidence: z.enum(['confident', 'uncertain']),
+    }).strict().refine(
+      (item) => Boolean((item.points && item.points.length >= 3) || item.box_2d),
+      { message: 'Zone must include points or box_2d' },
+    ),
+  ).max(8),
+}).strict();
 const zoneSuggestionFirebase = Schema.object({properties:{zones:Schema.array({items:Schema.object({properties:{
   name:Schema.string(),type:Schema.enumString({enum:['normal','bed','sofa','exit','ignore']}),
   points:Schema.array({items:Schema.object({properties:{x:Schema.number(),y:Schema.number()}})}),

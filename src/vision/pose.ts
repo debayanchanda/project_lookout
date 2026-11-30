@@ -251,7 +251,8 @@ export async function createPoseRunner(
   let recoveryLoading = false;
   let recoveryFailed = false;
   let recoveryRotation = 1;
-  const recoveryCanvas = document.createElement('canvas');
+  const recoveryCanvas =
+    typeof document !== 'undefined' ? document.createElement('canvas') : null;
   const prepareRecovery = () => {
     if (recovery || recoveryLoading || recoveryFailed) return;
     recoveryLoading = true;
@@ -310,7 +311,7 @@ export async function createPoseRunner(
           // A sideways person can be missed by the upright detector. Re-detect
           // independently with rotated pixels; never draw the old skeleton as live.
           prepareRecovery();
-          if (recovery && now - lastRecoveryAt >= 500) {
+          if (recovery && recoveryCanvas && now - lastRecoveryAt >= 500) {
             lastRecoveryAt = now;
             const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
             const w = Math.round(video.videoWidth * scale), h = Math.round(video.videoHeight * scale);
@@ -363,6 +364,7 @@ export async function createPoseRunner(
         t: now,
         poses,
         meanLuma: lastMeanLuma,
+        aspectRatio: video.videoWidth / video.videoHeight,
       });
     }
 
@@ -390,7 +392,10 @@ export async function createPoseRunner(
       try {
         landmarker.close();
         recovery?.close();
-        recoveryCanvas.width = 0; recoveryCanvas.height = 0;
+        if (recoveryCanvas) {
+          recoveryCanvas.width = 0;
+          recoveryCanvas.height = 0;
+        }
       } catch {
         // ignore close errors
       }

@@ -69,7 +69,8 @@ export function poseOnlyNoteDraft(
   zone?: string,
   eventDetail?: string,
 ): { activity: string; summary: string; concern: Concern } {
-  const place = zone ? `in the ${zone.replace(/_/g, ' ')}` : 'in the room';
+  const zoneText = zone ? zone.replace(/_/g, ' ') : undefined;
+  const place = zoneText ? `in the ${zoneText}` : 'in the room';
 
   if (eventDetail === 'possible_fall') {
     return {
@@ -92,11 +93,60 @@ export function poseOnlyNoteDraft(
       concern: 'none',
     };
   }
+  if (eventDetail === 'no_movement') {
+    return {
+      activity: 'no movement after fall',
+      summary: `No movement observed for 60 seconds ${place}.`,
+      concern: 'high',
+    };
+  }
+  if (eventDetail === 'fall_backstop') {
+    return {
+      activity: 'still on floor after 2 min',
+      summary: `Possible fall remains unresolved after 2 minutes ${place}.`,
+      concern: 'high',
+    };
+  }
+  if (eventDetail === 'lost_sight_after_drop') {
+    return {
+      activity: 'lost sight after drop',
+      summary: `Person disappeared after a sudden drop ${place}.`,
+      concern: 'high',
+    };
+  }
+  if (eventDetail === 'tracking_lost') {
+    return {
+      activity: 'tracking lost in view',
+      summary: `Body landmarks were lost away from a marked exit ${place}.`,
+      concern: 'low',
+    };
+  }
+  if (eventDetail === 'tracking_restored') {
+    return {
+      activity: 'tracking restored',
+      summary: `Body landmarks are visible again ${place}.`,
+      concern: 'none',
+    };
+  }
+  if (eventDetail === 'zone_entry') {
+    return {
+      activity: zoneText ? `entered ${zoneText}` : 'entered area',
+      summary: zoneText ? `Entered the ${zoneText}.` : 'Entered a marked area.',
+      concern: 'none',
+    };
+  }
+  if (eventDetail === 'zone_exit') {
+    return {
+      activity: zoneText ? `left ${zoneText}` : 'left area',
+      summary: zoneText ? `Left the ${zoneText}.` : 'Left a marked area.',
+      concern: 'none',
+    };
+  }
   if (eventDetail === 'absence') {
     return {
-      activity: 'No one in view',
-      summary: zone
-        ? `Not seen for a while (last seen near ${zone.replace(/_/g, ' ')}).`
+      activity: 'not seen for a while',
+      summary: zoneText
+        ? `Not seen for a while (last seen near ${zoneText}).`
         : 'Not seen for a while.',
       concern: 'low',
     };
@@ -184,6 +234,8 @@ export interface NoteWriterOptions {
   repos: LookoutRepos;
   homeId: string;
   heartbeatMs?: number;
+  /** Optional earlier delay (ms) for the first on-device AI note after someone arrives. */
+  firstAiNoteDelayMs?: number;
   emptyThresholdMs?: number;
   clock?: Clock;
   simulated?: boolean;
@@ -211,10 +263,26 @@ export interface NoteTickOptions {
   zone?: string;
 }
 
+const DETERMINISTIC_EVENT_TYPES = new Set<DetectorEvent['type']>([
+  'possible_fall',
+  'help_gesture',
+  'absence',
+  'fall_resolved',
+  'still_too_long',
+  'no_movement',
+  'fall_backstop',
+  'lost_sight_after_drop',
+  'tracking_lost',
+  'tracking_restored',
+  'zone_entry',
+  'zone_exit',
+]);
+
 export class NoteWriter {
   private readonly repos: LookoutRepos;
   private readonly homeId: string;
   private readonly heartbeatMs: number;
+  private readonly firstAiNoteDelayMs?: number;
   private readonly emptyThresholdMs: number;
   private readonly clock: Clock;
   private readonly simulated?: boolean;
@@ -223,10 +291,15 @@ export class NoteWriter {
   private personVisible = false;
   private currentTrackId: string | undefined;
   private visibleTrackIds = new Set<string>();
+  private postureByTrack = new Map<string, Posture>();
+  private zoneByTrack = new Map<string, string | undefined>();
+  private lastHeartbeatByTrack = new Map<string, number>();
   private currentPosture: Posture = 'unclear';
   private currentZone: string | undefined;
   private lastZone: string | undefined;
   private emptySinceMonotonic: number | null = null;
+  private firstVisibleMonotonic: number | null = null;
+  private firstAiNoteAttempted = false;
   private noOneNoteWritten = false;
   private lastHeartbeatMonotonic: number | null = null;
   private lastNotes = new Map<string, { id: string; doc: NoteDoc }>();
@@ -235,6 +308,7 @@ export class NoteWriter {
     this.repos = opts.repos;
     this.homeId = opts.homeId;
     this.heartbeatMs = opts.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+    this.firstAiNoteDelayMs = opts.firstAiNoteDelayMs;
     this.emptyThresholdMs = opts.emptyThresholdMs ?? DEFAULT_EMPTY_THRESHOLD_MS;
     this.clock = opts.clock ?? systemClock;
     this.simulated = opts.simulated;
@@ -253,15 +327,8 @@ export class NoteWriter {
     source: InferenceRoute;
     latencyMs?: number;
   }> {
-    // Safety / absence events always write deterministic calm prose directly
-    if (
-      event &&
-      (event.type === 'possible_fall' ||
-        event.type === 'help_gesture' ||
-        event.type === 'absence' ||
-        event.type === 'fall_resolved' ||
-        event.type === 'still_too_long')
-    ) {
+    // Safety, zone-transition, continuity, and absence events always write deterministic calm prose directly
+    if (event && DETERMINISTIC_EVENT_TYPES.has(event.type)) {
       const d = poseOnlyNoteDraft(posture, zone, event.type);
       return { ...d, posture, source: 'pose_only' };
     }
@@ -349,16 +416,26 @@ export class NoteWriter {
     opts: NoteEventOptions = {},
   ): Promise<string | null> {
     const epochMs = opts.epochMs ?? event.detectedAt ?? this.clock.epochMs();
-    const posture = opts.posture ?? event.posture ?? this.currentPosture;
-    const zone = opts.zone ?? event.zone ?? this.currentZone;
+    const prevTrackPosture = this.postureByTrack.get(event.trackId);
+    const prevTrackZone = this.zoneByTrack.has(event.trackId)
+      ? this.zoneByTrack.get(event.trackId)
+      : undefined;
+    const posture = opts.posture ?? event.posture ?? prevTrackPosture ?? this.currentPosture;
+    const zone = opts.zone ?? event.zone ?? prevTrackZone;
 
     switch (event.type) {
       case 'person_left': {
         this.visibleTrackIds.delete(event.trackId);
+        const departedZone = opts.zone ?? event.zone ?? prevTrackZone ?? this.currentZone;
+        this.postureByTrack.delete(event.trackId);
+        this.zoneByTrack.delete(event.trackId);
+        this.lastHeartbeatByTrack.delete(event.trackId);
+        if (departedZone) this.lastZone = departedZone;
         if (this.visibleTrackIds.size) return null;
         this.personVisible = false;
-        this.lastZone = event.zone ?? this.currentZone ?? this.lastZone;
         this.currentZone = undefined;
+        this.firstVisibleMonotonic = null;
+        this.firstAiNoteAttempted = false;
         if (this.emptySinceMonotonic === null) {
           this.emptySinceMonotonic = event.t;
         }
@@ -371,48 +448,92 @@ export class NoteWriter {
       case 'zone_exit': {
         this.visibleTrackIds.add(event.trackId);
         this.currentTrackId = event.trackId;
+        if (!this.personVisible || this.firstVisibleMonotonic === null) {
+          this.firstVisibleMonotonic = event.t;
+          this.firstAiNoteAttempted = false;
+        }
         this.personVisible = true;
         this.emptySinceMonotonic = null;
         this.noOneNoteWritten = false;
+        this.postureByTrack.set(event.trackId, posture);
         this.currentPosture = posture;
-        this.currentZone = event.type === 'zone_exit' ? undefined : zone;
+        if (event.type === 'zone_exit') {
+          this.zoneByTrack.set(event.trackId, undefined);
+          this.currentZone = undefined;
+        } else {
+          this.zoneByTrack.set(event.trackId, zone);
+          this.currentZone = zone;
+        }
         if (zone) this.lastZone = zone;
+        this.lastHeartbeatByTrack.set(event.trackId, event.t);
         this.lastHeartbeatMonotonic = event.t;
 
-        const draft = await this.buildDraft(posture, this.currentZone ?? zone, event);
+        const draftZone = event.type === 'zone_exit' ? zone : this.zoneByTrack.get(event.trackId);
+        const draft = await this.buildDraft(posture, draftZone, event);
         return this.writeOrMerge(epochMs, {
           ...draft,
           trackId: event.trackId,
-          zone: this.currentZone ?? zone,
+          zone: draftZone,
         });
       }
 
       case 'possible_fall':
       case 'help_gesture':
       case 'fall_resolved':
-      case 'still_too_long': {
+      case 'still_too_long':
+      case 'tracking_restored': {
         this.visibleTrackIds.add(event.trackId);
         this.currentTrackId = event.trackId;
+        if (!this.personVisible || this.firstVisibleMonotonic === null) {
+          this.firstVisibleMonotonic = event.t;
+          this.firstAiNoteAttempted = false;
+        }
         this.personVisible = true;
         this.emptySinceMonotonic = null;
         this.noOneNoteWritten = false;
+        this.postureByTrack.set(event.trackId, posture);
         this.currentPosture = posture;
         if (zone) {
+          this.zoneByTrack.set(event.trackId, zone);
           this.currentZone = zone;
           this.lastZone = zone;
         }
+        this.lastHeartbeatByTrack.set(event.trackId, event.t);
         this.lastHeartbeatMonotonic = event.t;
 
         const draft = await this.buildDraft(posture, zone, event);
-        return this.writeOrMerge(epochMs, { ...draft, trackId:event.trackId, zone });
+        return this.writeOrMerge(epochMs, { ...draft, trackId: event.trackId, zone });
+      }
+
+      case 'no_movement':
+      case 'fall_backstop':
+      case 'lost_sight_after_drop':
+      case 'tracking_lost': {
+        const refZone = zone ?? this.lastZone;
+        const draft = await this.buildDraft(posture, refZone, event);
+        return this.writeOrMerge(epochMs, {
+          ...draft,
+          trackId: event.trackId && event.trackId.toLowerCase() !== 'home' ? event.trackId : undefined,
+          zone: refZone,
+        });
       }
 
       case 'absence': {
-        this.visibleTrackIds.delete(event.trackId);
+        const isSceneAbsence = !event.trackId || event.trackId.toLowerCase() === 'home';
+        if (!isSceneAbsence) {
+          this.visibleTrackIds.delete(event.trackId);
+          this.postureByTrack.delete(event.trackId);
+          this.zoneByTrack.delete(event.trackId);
+          this.lastHeartbeatByTrack.delete(event.trackId);
+        }
         this.personVisible = this.visibleTrackIds.size > 0;
-        const refZone = event.zone ?? this.lastZone;
+        const refZone = opts.zone ?? event.zone ?? this.lastZone;
         const draft = await this.buildDraft('unclear', refZone, event);
-        return this.writeOrMerge(epochMs, { ...draft, trackId: event.trackId, activity: 'person not seen', summary: 'Tracked person not seen for a while.', zone: refZone });
+        return this.writeOrMerge(epochMs, {
+          ...draft,
+          ...(isSceneAbsence ? {} : { trackId: event.trackId }),
+          zone: refZone,
+        });
       }
 
       default:
@@ -422,7 +543,8 @@ export class NoteWriter {
 
   /**
    * Periodic monotonic tick:
-   *  - While someone is visible: writes (or merges) a heartbeat note every `heartbeatMs` (5 min).
+   *  - While someone is visible: writes (or merges) a heartbeat note every `heartbeatMs` (5 min),
+   *    plus an optional single early on-device AI note after `firstAiNoteDelayMs`.
    *  - While empty: writes ONE "No one in view" note after `emptyThresholdMs` (10 s) and
    *    NO heartbeats thereafter until someone returns.
    */
@@ -431,18 +553,32 @@ export class NoteWriter {
     epochMs: number,
     opts: NoteTickOptions = {},
   ): Promise<string | null> {
-    if (opts.subjects) this.visibleTrackIds = new Set(opts.subjects.map(s => s.trackId));
+    if (opts.subjects) {
+      this.visibleTrackIds = new Set(opts.subjects.map(s => s.trackId));
+      for (const s of opts.subjects) {
+        this.postureByTrack.set(s.trackId, s.posture);
+        this.zoneByTrack.set(s.trackId, s.zone);
+        if (s.zone) this.lastZone = s.zone;
+        if (!this.lastHeartbeatByTrack.has(s.trackId)) {
+          this.lastHeartbeatByTrack.set(s.trackId, this.lastHeartbeatMonotonic ?? monotonicNow);
+        }
+      }
+    }
     if (opts.personVisible !== undefined) {
       if (opts.personVisible && !this.personVisible) {
         this.personVisible = true;
         this.emptySinceMonotonic = null;
         this.noOneNoteWritten = false;
+        this.firstVisibleMonotonic = monotonicNow;
+        this.firstAiNoteAttempted = false;
         if (this.lastHeartbeatMonotonic === null) {
           this.lastHeartbeatMonotonic = monotonicNow;
         }
       } else if (!opts.personVisible && this.personVisible) {
         this.personVisible = false;
         this.emptySinceMonotonic = monotonicNow;
+        this.firstVisibleMonotonic = null;
+        this.firstAiNoteAttempted = false;
       }
     }
 
@@ -455,21 +591,61 @@ export class NoteWriter {
     if (this.personVisible) {
       if (this.lastHeartbeatMonotonic === null) {
         this.lastHeartbeatMonotonic = monotonicNow;
+        if (this.firstVisibleMonotonic === null) this.firstVisibleMonotonic = monotonicNow;
         return null;
       }
+
+      // Optional single early on-device AI enrichment for a solo visible person
+      if (
+        this.firstAiNoteDelayMs !== undefined &&
+        !this.firstAiNoteAttempted &&
+        this.generateAiNote &&
+        this.firstVisibleMonotonic !== null &&
+        monotonicNow - this.firstVisibleMonotonic >= this.firstAiNoteDelayMs &&
+        (!opts.subjects || opts.subjects.length === 1)
+      ) {
+        this.firstAiNoteAttempted = true;
+        const subject = opts.subjects?.[0];
+        const posture = subject?.posture ?? this.currentPosture;
+        const zone = subject ? subject.zone : this.currentZone;
+        const trackId = subject?.trackId ?? this.currentTrackId;
+        try {
+          const ai = await this.generateAiNote({ posture, zone });
+          if (ai) {
+            const checked = crossCheckNoteWithPose(ai.note, posture);
+            this.lastHeartbeatMonotonic = monotonicNow;
+            if (trackId) this.lastHeartbeatByTrack.set(trackId, monotonicNow);
+            return this.writeOrMerge(epochMs, {
+              ...checked,
+              source: ai.route,
+              latencyMs: ai.latencyMs,
+              trackId,
+              zone,
+            });
+          }
+        } catch {
+          // Ignore transient AI errors; standard heartbeat cadence continues
+        }
+      }
+
+      if (opts.subjects?.length) {
+        let lastId: string | null = null;
+        for (const subject of opts.subjects) {
+          const lastBeat = this.lastHeartbeatByTrack.get(subject.trackId) ?? this.lastHeartbeatMonotonic;
+          if (monotonicNow - lastBeat < this.heartbeatMs) continue;
+          this.lastHeartbeatByTrack.set(subject.trackId, monotonicNow);
+          this.lastHeartbeatMonotonic = monotonicNow;
+          // Full-frame AI descriptions cannot safely be assigned to one of several people.
+          const draft = opts.subjects.length > 1
+            ? { ...poseOnlyNoteDraft(subject.posture, subject.zone), posture: subject.posture, source: 'pose_only' as const }
+            : await this.buildDraft(subject.posture, subject.zone);
+          lastId = await this.writeOrMerge(epochMs, { ...draft, zone: subject.zone, trackId: subject.trackId });
+        }
+        return lastId;
+      }
+
       if (monotonicNow - this.lastHeartbeatMonotonic >= this.heartbeatMs) {
         this.lastHeartbeatMonotonic = monotonicNow;
-        if (opts.subjects?.length) {
-          let lastId: string | null = null;
-          for (const subject of opts.subjects) {
-            // Full-frame AI descriptions cannot safely be assigned to one of several people.
-            const draft = opts.subjects.length > 1
-              ? {...poseOnlyNoteDraft(subject.posture, subject.zone),posture:subject.posture,source:'pose_only' as const}
-              : await this.buildDraft(subject.posture, subject.zone);
-            lastId = await this.writeOrMerge(epochMs,{...draft,zone:subject.zone,trackId:subject.trackId});
-          }
-          return lastId;
-        }
         const draft = await this.buildDraft(this.currentPosture, this.currentZone);
         return this.writeOrMerge(epochMs, {
           ...draft,

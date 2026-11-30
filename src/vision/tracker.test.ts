@@ -133,3 +133,14 @@ it('preserves motion identity through a crossing even when detection order rever
  expect(crossed.find(t=>t.id===rightward)?.hipCenter[0]).toBeCloseTo(.55);
  expect(crossed.find(t=>t.id===leftward)?.hipCenter[0]).toBeCloseTo(.45);
 });
+it('uses aspectRatio for portrait bboxes so an upright person does not trigger horizontal fall bridging', () => {
+ const tracker = new Tracker();
+ // In 9:16 portrait, normalized w=0.42, h=0.38 has w/h > 1.1 in raw coords, but true pixel aspect is ~0.62 (upright)
+ const first = tracker.update({ t: 0, aspectRatio: 9 / 16, poses: [makePersonPose(0.25, 0.35, { width: 0.42, height: 0.38 })] });
+ const firstId = first[0]!.id;
+ // Jump far vertically (+0.30, beyond normal match radius) with the same upright portrait box -> should NOT bridge as a horizontal fall
+ const second = tracker.update({ t: 100, aspectRatio: 9 / 16, poses: [makePersonPose(0.25, 0.65, { width: 0.42, height: 0.38 })] });
+ const visible = second.filter((tr) => tr.lostForMs === 0);
+ expect(visible).toHaveLength(1);
+ expect(visible[0]!.id).not.toBe(firstId);
+});

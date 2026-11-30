@@ -49,6 +49,7 @@ import {
   watchAvailability,
 } from '@/ai/availability';
 import { createModelPorts } from '@/ai/hybridClient';
+import { sharedOnDeviceQueue } from '@/ai/queue';
 import { createHybridRouter, type HybridRouter } from '@/ai/router';
 import { TelemetryStore } from '@/ai/telemetry';
 import { createAlertService } from '@/alerts/alertService';
@@ -100,6 +101,7 @@ import {
 import {
   HUB_SNAPSHOT_SESSION_KEY,
   hubZonesStorageKey,
+  ZoneEditor,
 } from '@/hub/ZoneEditor';
 import { NoteWriter } from '@/timeline/notes';
 import { formatHomeTime } from '@/timeline/timeParse';
@@ -340,6 +342,10 @@ export function HubPage() {
   const [ackSaving, setAckSaving] = useState(false);
   const [alertSync, setAlertSync] = useState<Record<string, 'pending' | 'failed'>>({});
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [leaderRetry, setLeaderRetry] = useState(0);
+  const [sessionReady, setSessionReady] = useState(0);
+  const [zonesModalOpen, setZonesModalOpen] = useState(false);
+  const [hubZoneSnapshot, setHubZoneSnapshot] = useState<string | null>(null);
 
   // Telemetry subscription
   const [traceEntries, setTraceEntries] = useState<AiLogEntry[]>(() =>
@@ -376,7 +382,7 @@ export function HubPage() {
   const notesRef = useRef(notes);
 
   const peopleStore=useMemo(()=>createPeopleStore(pairedHome?.homeId??'unpaired',!!pairedHome?.demo),[pairedHome?.homeId,pairedHome?.demo]);
-  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshotRef.current?.tracks??[],mode==='running'&&!paused&&!privacyCtrlRef.current.active());
+  const people=useFaceRecognition(peopleStore,()=>videoRef.current,()=>snapshotRef.current?.tracks??[],mode==='running'&&!paused&&!privacyCtrlRef.current.active(),()=>zonesRef.current);
 
   zonesRef.current = zones;
   rulesRef.current = rules;
@@ -551,6 +557,7 @@ export function HubPage() {
     const ports = createModelPorts(ai, config);
     const created = createHybridRouter({
       ports,
+      queue: sharedOnDeviceQueue,
       getAvailability,
       config,
       telemetry: defaultTelemetry,
@@ -567,8 +574,8 @@ export function HubPage() {
     routerRef.current = null;
   }, [config, pairedHome?.homeId, pairedHome?.demo]);
 
-  // Stop all running monitoring processes
-  const stopRunningEngine = useCallback(() => {
+  // Stop only camera & pose runner (preserves pipeline, episodes, notes, absence timers during reconnect)
+  const stopCameraOnly = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -579,6 +586,17 @@ export function HubPage() {
       // ignore
     }
     poseRunnerRef.current = null;
+    try {
+      sourceHandleRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    sourceHandleRef.current = null;
+  }, []);
+
+  // Stop all running monitoring processes
+  const stopRunningEngine = useCallback(() => {
+    stopCameraOnly();
     try {
       frameStreamRef.current?.close();
     } catch {
@@ -591,12 +609,6 @@ export function HubPage() {
       // ignore
     }
     pipelineRef.current = null;
-    try {
-      sourceHandleRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    sourceHandleRef.current = null;
     try {
       heartbeatRef.current?.stop();
     } catch {
@@ -615,7 +627,7 @@ export function HubPage() {
       // ignore
     }
     leaderHandleRef.current = null;
-  }, []);
+  }, [stopCameraOnly]);
 
   useEffect(() => {
     return () => {
@@ -643,34 +655,26 @@ export function HubPage() {
     return () => window.clearInterval(timer);
   }, [privacyUntilMs]);
 
-  // Visibility warning toast while running
+  // Effect 1: Hub session lifecycle (leadership, heartbeat, remote commands, AlertService, NoteWriter, Pipeline).
+  // Kept independent of camera reconnect attempts so open fall episodes, absence timers, and notes survive drops.
   useEffect(() => {
-    if (mode !== 'running' || typeof document === 'undefined') return;
-    const onVis = () => {
-      if (document.hidden) {
-        setToast({
-          variant: 'warning',
-          message: 'This tab is hidden: monitoring may slow down',
-        });
-        pipelineRef.current?.handleVisibilityChange(true);
-      } else {
-        pipelineRef.current?.handleVisibilityChange(false);
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [mode]);
-
-  // Start Hub Running Engine (leadership, heartbeat, commandHandler, camera + pipeline)
-  useEffect(() => {
-    if (mode !== 'running' || !pairedHome) return;
-    if (paused) return;
-    if (otherHubStatus && !leaseTakenOver) return;
+    if (mode !== 'running' || !pairedHome) {
+      setSessionReady(0);
+      return;
+    }
+    if (paused) {
+      setSessionReady(0);
+      return;
+    }
+    if (otherHubStatus && !leaseTakenOver) {
+      setSessionReady(0);
+      return;
+    }
 
     let cancelled = false;
     const homeId = pairedHome.homeId;
 
-    const startAll = async () => {
+    const startSession = async () => {
       stopRunningEngine();
       setLeaderBlocked(false);
 
@@ -741,32 +745,188 @@ export function HubPage() {
       });
       commandHandlerRef.current = cmdHandler;
 
-      // 4. Open camera source + PoseRunner + Pipeline
-      const videoEl = videoRef.current;
-      if (!videoEl) return;
+      // 4. Frame stream + AlertService + NoteWriter + Pipeline
+      const stream = createFrameStream();
+      frameStreamRef.current = stream;
 
-      const scheduleReconnect = (attemptIndex: number) => {
-        if (cancelled || pausedRef.current) return;
-        const backoffSec =
-          BACKOFF_STEPS_SEC[Math.min(attemptIndex, BACKOFF_STEPS_SEC.length - 1)]!;
-        if (offlineSinceRef.current === null) {
-          offlineSinceRef.current = performance.now();
-        }
-        const offlineMs = performance.now() - offlineSinceRef.current;
-        if (offlineMs >= 60_000) {
-          setCameraStatus('offline');
-          void hb.beatNow('limited');
-        }
-        setToast({
-          variant: 'warning',
-          message: `Camera offline, reconnecting (${backoffSec} s)`,
-        });
-        reconnectTimerRef.current = window.setTimeout(() => {
-          if (!cancelled && !pausedRef.current) {
-            setReconnectAttempt((n) => n + 1);
+      const alertService = createAlertService({
+        repos: reposRef.current,
+        homeId,
+        getSettings: () => ({
+          cloudFramesAllowed:
+            homeDocRef.current.settings.cloudFramesAllowed &&
+            !strictLocalRef.current,
+          alertImagesEnabled: homeDocRef.current.settings.alertImagesEnabled,
+          strictLocal: strictLocalRef.current,
+        }),
+        privacy: privacyCtrlRef.current,
+        notifyBrowser: true,
+        onAlertCreated: (alert) => {
+          if (cancelled) return;
+          setIncidentNotice({id:alert.id,title:alert.title,detail:alert.contextLine});
+          setAlerts((current) => sortAlertsOpenFirst([
+            { ...alert, serverAt: { seconds: Math.floor(alert.detectedAt / 1000), nanoseconds: 0 } },
+            ...current.filter((a) => a.id !== alert.id),
+          ]));
+        },
+        onSyncState: (id, state) => {
+          if (cancelled) return;
+          setAlertSync((current) => {
+            const next = { ...current };
+            if (state === 'saved') delete next[id];
+            else next[id] = state;
+            return next;
+          });
+        },
+      });
+
+      const noteWriter = new NoteWriter({
+        repos: reposRef.current,
+        homeId,
+        heartbeatMs: config.notes.heartbeatMin * 60_000,
+        firstAiNoteDelayMs: 15_000,
+        simulated: pairedHome.demo,
+        generateAiNote: async ({ posture, zone }) => {
+          const video = videoRef.current;
+          if (!video || !video.videoWidth || privacyCtrlRef.current.active()
+              || aiAvailRef.current.image !== 'ready') return null;
+          const frame = await grabFrame(video, {
+            longSide: 512, quality: 0.7, privacy: privacyCtrlRef.current,
+          });
+          const result = await router.writeNote({
+            frame: frame.base64,
+            poseContext: `posture: ${posture}${zone ? `, zone: ${zone}` : ''}`,
+            zone,
+            policy: {
+              privacy: privacyCtrlRef.current.active(), strictLocal: strictLocalRef.current,
+              cloudFramesAllowed: false, cloudCapReached: false, frameCapReached: false,
+            },
+          });
+          return result.value
+            ? { note: result.value, route: result.route, latencyMs: result.latencyMs }
+            : null;
+        },
+      });
+
+      const pipeline = createPipeline({
+        source: stream.iterable,
+        router,
+        alerts: alertService,
+        noteWriter,
+        repos: reposRef.current,
+        config,
+        homeId,
+        hubId: myHubId,
+        onNoteError: error => setToast({message:"Could not save timeline note: " + (error instanceof Error ? error.message : String(error)),variant:"error"}),
+        onVisibilityWarning: (hidden) => {
+          if (hidden && !cancelled) {
+            setToast({
+              variant: 'warning',
+              message: 'This tab is hidden: monitoring may slow down',
+            });
           }
-        }, backoffSec * 1000);
-      };
+        },
+        getZones: () => zonesRef.current,
+        getRules: () => rulesRef.current,
+        getTimezone: () => homeDocRef.current.timezone || 'UTC',
+        getAiAvailability: () => aiAvailRef.current,
+        privacy: privacyCtrlRef.current,
+        getPolicy: (): Policy => ({
+          cloudFramesAllowed:
+            homeDocRef.current.settings.cloudFramesAllowed &&
+            !strictLocalRef.current,
+          strictLocal: strictLocalRef.current,
+          privacy: privacyCtrlRef.current.active(),
+          // Atomic per-home/day reservations happen at the cloud call boundary.
+          cloudCapReached: false,
+          frameCapReached: false,
+        }),
+        grabFrame: async () => {
+          if (
+            !videoRef.current ||
+            videoRef.current.videoWidth === 0 ||
+            privacyCtrlRef.current.active()
+          ) {
+            return null;
+          }
+          try {
+            return await grabFrame(videoRef.current, {
+              longSide: 512,
+              quality: 0.7,
+              privacy: privacyCtrlRef.current,
+            });
+          } catch {
+            return null;
+          }
+        },
+        onSnapshot: (snap) => {
+          if (!cancelled) setSnapshot(snap);
+        },
+      });
+
+      pipelineRef.current = pipeline;
+      void pipeline.start();
+      setSessionReady((n) => n + 1);
+    };
+
+    void startSession();
+
+    return () => {
+      cancelled = true;
+      stopRunningEngine();
+    };
+  }, [
+    mode,
+    pairedHome,
+    paused,
+    otherHubStatus,
+    leaseTakenOver,
+    config,
+    getOrCreateRouter,
+    myHubId,
+    leaderRetry,
+    stopRunningEngine,
+  ]);
+
+  // Effect 2: Camera source + PoseRunner lifecycle (reconnects independently without resetting pipeline state)
+  useEffect(() => {
+    if (sessionReady === 0 || mode !== 'running' || !pairedHome) return;
+    if (paused) return;
+    if (otherHubStatus && !leaseTakenOver) return;
+
+    const stream = frameStreamRef.current;
+    const videoEl = videoRef.current;
+    if (!stream || !videoEl) return;
+
+    let cancelled = false;
+    let reconnectScheduled = false;
+
+    const scheduleReconnect = (attemptIndex: number) => {
+      if (cancelled || pausedRef.current || reconnectScheduled) return;
+      reconnectScheduled = true;
+      const backoffSec =
+        BACKOFF_STEPS_SEC[Math.min(attemptIndex, BACKOFF_STEPS_SEC.length - 1)]!;
+      if (offlineSinceRef.current === null) {
+        offlineSinceRef.current = performance.now();
+      }
+      const offlineMs = performance.now() - offlineSinceRef.current;
+      if (offlineMs >= 60_000) {
+        setCameraStatus('offline');
+        void heartbeatRef.current?.beatNow('limited');
+      }
+      setToast({
+        variant: 'warning',
+        message: `Camera offline, reconnecting (${backoffSec} s)`,
+      });
+      reconnectTimerRef.current = window.setTimeout(() => {
+        if (!cancelled && !pausedRef.current) {
+          setReconnectAttempt((n) => n + 1);
+        }
+      }, backoffSec * 1000);
+    };
+
+    const startCamera = async () => {
+      stopCameraOnly();
 
       try {
         let handle: VideoSourceHandle;
@@ -787,130 +947,31 @@ export function HubPage() {
         offlineSinceRef.current = null;
         setCameraStatus('ok');
 
-        // Monitor WebRTC disconnect for S6 reconnect backoff
+        // Monitor WebRTC ICE & peer connection state for S6 reconnect backoff
         if (handle.pc) {
-          handle.pc.oniceconnectionstatechange = () => {
-            const st = handle.pc?.iceConnectionState;
-            if (st === 'disconnected' || st === 'failed') {
+          const handlePcState = () => {
+            const ice = handle.pc?.iceConnectionState;
+            const conn = handle.pc?.connectionState;
+            if (
+              ice === 'disconnected' ||
+              ice === 'failed' ||
+              conn === 'disconnected' ||
+              conn === 'failed' ||
+              conn === 'closed'
+            ) {
               scheduleReconnect(reconnectAttempt);
-            } else if (st === 'connected' || st === 'completed') {
+            } else if (
+              ice === 'connected' ||
+              ice === 'completed' ||
+              conn === 'connected'
+            ) {
               offlineSinceRef.current = null;
               setCameraStatus('ok');
             }
           };
+          handle.pc.oniceconnectionstatechange = handlePcState;
+          handle.pc.onconnectionstatechange = handlePcState;
         }
-
-        const stream = createFrameStream();
-        frameStreamRef.current = stream;
-
-        const alertService = createAlertService({
-          repos: reposRef.current,
-          homeId,
-          getSettings: () => ({
-            cloudFramesAllowed:
-              homeDocRef.current.settings.cloudFramesAllowed &&
-              !strictLocalRef.current,
-            alertImagesEnabled: homeDocRef.current.settings.alertImagesEnabled,
-            strictLocal: strictLocalRef.current,
-          }),
-          privacy: privacyCtrlRef.current,
-          notifyBrowser: true,
-          onAlertCreated: (alert) => {
-            if (cancelled) return;
-            setIncidentNotice({id:alert.id,title:alert.title,detail:alert.contextLine});
-            setAlerts((current) => sortAlertsOpenFirst([
-              { ...alert, serverAt: { seconds: Math.floor(alert.detectedAt / 1000), nanoseconds: 0 } },
-              ...current.filter((a) => a.id !== alert.id),
-            ]));
-          },
-          onSyncState: (id, state) => {
-            if (cancelled) return;
-            setAlertSync((current) => {
-              const next = { ...current };
-              if (state === 'saved') delete next[id];
-              else next[id] = state;
-              return next;
-            });
-          },
-        });
-
-        const noteWriter = new NoteWriter({
-          repos: reposRef.current,
-          homeId,
-          heartbeatMs: config.notes.heartbeatMin * 60_000,
-          simulated: pairedHome.demo,
-          generateAiNote: async ({ posture, zone }) => {
-            const video = videoRef.current;
-            if (!video || !video.videoWidth || privacyCtrlRef.current.active()
-                || aiAvailRef.current.image !== 'ready') return null;
-            const frame = await grabFrame(video, {
-              longSide: 512, quality: 0.7, privacy: privacyCtrlRef.current,
-            });
-            const result = await router.writeNote({
-              frame: frame.base64,
-              poseContext: `posture: ${posture}${zone ? `, zone: ${zone}` : ''}`,
-              zone,
-              policy: {
-                privacy: privacyCtrlRef.current.active(), strictLocal: strictLocalRef.current,
-                cloudFramesAllowed: false, cloudCapReached: false, frameCapReached: false,
-              },
-            });
-            return result.value
-              ? { note: result.value, route: result.route, latencyMs: result.latencyMs }
-              : null;
-          },
-        });
-
-        const pipeline = createPipeline({
-          source: stream.iterable,
-          router,
-          alerts: alertService,
-          noteWriter,
-          repos: reposRef.current,
-          config,
-          homeId,
-          hubId: myHubId,
-          onNoteError: error => setToast({message:"Could not save timeline note: " + (error instanceof Error ? error.message : String(error)),variant:"error"}),
-          getZones: () => zonesRef.current,
-          getRules: () => rulesRef.current,
-          getTimezone: () => homeDocRef.current.timezone || 'UTC',
-          getAiAvailability: () => aiAvailRef.current,
-          privacy: privacyCtrlRef.current,
-          getPolicy: (): Policy => ({
-            cloudFramesAllowed:
-              homeDocRef.current.settings.cloudFramesAllowed &&
-              !strictLocalRef.current,
-            strictLocal: strictLocalRef.current,
-            privacy: privacyCtrlRef.current.active(),
-            // Atomic per-home/day reservations happen at the cloud call boundary.
-            cloudCapReached: false,
-            frameCapReached: false,
-          }),
-          grabFrame: async () => {
-            if (
-              !videoRef.current ||
-              videoRef.current.videoWidth === 0 ||
-              privacyCtrlRef.current.active()
-            ) {
-              return null;
-            }
-            try {
-              return await grabFrame(videoRef.current, {
-                longSide: 512,
-                quality: 0.7,
-                privacy: privacyCtrlRef.current,
-              });
-            } catch {
-              return null;
-            }
-          },
-          onSnapshot: (snap) => {
-            if (!cancelled) setSnapshot(snap);
-          },
-        });
-
-        pipelineRef.current = pipeline;
-        void pipeline.start();
 
         const runner = await createPoseRunner(
           videoEl,
@@ -946,12 +1007,14 @@ export function HubPage() {
       }
     };
 
-    void startAll();
+    void startCamera();
 
     return () => {
       cancelled = true;
+      stopCameraOnly();
     };
   }, [
+    sessionReady,
     mode,
     pairedHome,
     paused,
@@ -962,10 +1025,29 @@ export function HubPage() {
     clipId,
     reconnectAttempt,
     config,
-    getOrCreateRouter,
-    myHubId,
-    stopRunningEngine,
+    stopCameraOnly,
   ]);
+
+  // Recover frozen WebRTC streams where ICE stays "connected" but frames stall > 15 s
+  const isStalledWebRtc =
+    mode === 'running' &&
+    !paused &&
+    sessionReady > 0 &&
+    cameraChoice === 'webrtc' &&
+    snapshot?.coverage.state === 'offline';
+  useEffect(() => {
+    if (!isStalledWebRtc) return;
+    const timer = window.setTimeout(() => {
+      if (!pausedRef.current && reconnectTimerRef.current === null) {
+        setToast({
+          variant: 'warning',
+          message: 'Camera stream stalled, reconnecting…',
+        });
+        setReconnectAttempt((n) => n + 1);
+      }
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [isStalledWebRtc]);
 
   // Setup Checklist Handlers
   const handleTestWebRtc = async () => {
@@ -1122,6 +1204,7 @@ export function HubPage() {
   };
 
   const handleOpenZones = async () => {
+    let capturedUrl: string | null = null;
     if (
       videoRef.current &&
       videoRef.current.videoWidth > 0 &&
@@ -1132,19 +1215,42 @@ export function HubPage() {
           longSide: 768,
           quality: 0.75,
         });
+        capturedUrl = `data:image/jpeg;base64,${grabbed.base64}`;
         sessionStorage.setItem(
           `${HUB_SNAPSHOT_SESSION_KEY}_${pairedHome?.homeId}`,
-          `data:image/jpeg;base64,${grabbed.base64}`,
+          capturedUrl,
         );
       } catch {
         // ignore snapshot failure
       }
     }
+    if (mode === 'running' && pairedHome) {
+      setHubZoneSnapshot(capturedUrl);
+      setZonesModalOpen(true);
+      return;
+    }
     navigate('/hub/zones', {
       state: {
         homeId: pairedHome?.homeId,
         zones,
+        snapshotUrl: capturedUrl ?? undefined,
       },
+    });
+  };
+
+  const handleSaveHubZonesInPlace = async (nextZones: Zone[]) => {
+    setZones(nextZones);
+    if (pairedHome && firebaseConfigured && pairedHome.homeId !== 'demo-local-home') {
+      try {
+        await reposRef.current.homes.updateZones(pairedHome.homeId, nextZones);
+      } catch {
+        // Local copy already persisted by ZoneEditor; keep active in memory
+      }
+    }
+    setZonesModalOpen(false);
+    setToast({
+      variant: 'success',
+      message: `Saved ${nextZones.length} room zone${nextZones.length === 1 ? '' : 's'}. Monitoring continues live.`,
     });
   };
 
@@ -1800,7 +1906,7 @@ export function HubPage() {
             </p>
             <button
               type="button"
-              onClick={() => setReconnectAttempt((n) => n + 1)}
+              onClick={() => setLeaderRetry((n) => n + 1)}
               className="mt-5 inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-teal-600 px-5 text-sm font-semibold text-white hover:bg-teal-500"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -1848,8 +1954,8 @@ export function HubPage() {
                 className="relative w-full"
                 style={{
                   aspectRatio: String(videoAspect),
-                  maxHeight: 'calc(100vh - 150px)',
-                  maxWidth: `calc((100vh - 150px) * ${videoAspect})`,
+                  maxHeight: 'min(68vh, 100vh - 180px)',
+                  maxWidth: `calc(min(68vh, 100vh - 180px) * ${videoAspect})`,
                 }}
               >
                 <video
@@ -1997,6 +2103,31 @@ export function HubPage() {
         onConfirm={handleConfirmPause}
         onCancel={() => setPauseDialogOpen(false)}
       />
+
+      {/* In-place Room Zone Editor Modal (keeps live monitoring running) */}
+      {zonesModalOpen && pairedHome && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Room zone editor"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setZonesModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/75 p-4 sm:p-6"
+        >
+          <div className="mx-auto max-w-6xl rounded-3xl border border-[#E5E1D8] bg-[#F8F7F4] p-5 text-[#171C26] shadow-2xl sm:p-6">
+            <ZoneEditor
+              embedded
+              homeId={pairedHome.homeId}
+              initialZones={zones}
+              snapshotUrl={hubZoneSnapshot}
+              telemetry={defaultTelemetry}
+              onSave={handleSaveHubZonesInPlace}
+              onCancel={() => setZonesModalOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Alert Ack Sheet */}
       {ackAlert && (

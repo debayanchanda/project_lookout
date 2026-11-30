@@ -61,7 +61,7 @@ export function AskBar({
           onChange={(e) => setValue(e.target.value)}
           disabled={isBusy}
           placeholder={placeholder}
-          className="min-h-[44px] flex-1 rounded-xl border border-[#E5E1D8] bg-white px-4 text-sm text-[#171C26] placeholder:text-[#525D70]/80 focus:border-[#0F766E] disabled:opacity-60"
+          className="min-h-[44px] min-w-0 flex-1 rounded-xl border border-[#E5E1D8] bg-white px-4 text-sm text-[#171C26] placeholder:text-[#525D70]/80 focus:border-[#0F766E] disabled:opacity-60"
         />
         <button
           type="submit"
