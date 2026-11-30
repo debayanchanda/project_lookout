@@ -426,13 +426,13 @@ class _HomeShellState extends State<HomeShell> {
                   label: 'Today',
                 ),
                 const GlassTab(
-                  icon: Icon(Icons.auto_awesome_outlined),
-                  activeIcon: Icon(Icons.auto_awesome_rounded),
+                  icon: Icon(Icons.chat_bubble_outline_rounded),
+                  activeIcon: Icon(Icons.chat_bubble_rounded),
                   label: 'Assistant',
                 ),
                 const GlassTab(
-                  icon: Icon(Icons.shield_outlined),
-                  activeIcon: Icon(Icons.shield_rounded),
+                  icon: Icon(Icons.fact_check_outlined),
+                  activeIcon: Icon(Icons.fact_check_rounded),
                   label: 'Watching',
                 ),
               ],

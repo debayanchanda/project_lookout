@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../ai/ai_telemetry.dart';
 import '../../ai/time_parse.dart';
 import '../../config/constants.dart';
@@ -59,7 +58,6 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   AiAvailability? _avail;
-  bool _refreshingPush = false;
 
   @override
   void initState() {
@@ -232,116 +230,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               pairingService: widget.pairingService,
               demoController: widget.demoController,
             ),
-
-            if (widget.pushService != null && !isPreview) ...[
-              const SizedBox(height: 14),
-              SurfaceCard(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.notifications_active_outlined,
-                          size: 19,
-                          color: LookoutTheme.primary,
-                        ),
-                        SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Phone notifications',
-                            style: LookoutTheme.sectionTitle,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _SettingsInfoRow(
-                      label: 'Permission',
-                      value: widget.pushService!.permissionLabel,
-                    ),
-                    if (widget.pushService!.hasApnsToken != null)
-                      _SettingsInfoRow(
-                        label: 'Apple APNs',
-                        value: widget.pushService!.hasApnsToken!
-                            ? 'Connected'
-                            : 'Missing (check APNs key / Settings)',
-                      ),
-                    _SettingsInfoRow(
-                      label: 'FCM Token',
-                      value: widget.pushService!.activeToken != null
-                          ? '${widget.pushService!.activeToken!.substring(0, widget.pushService!.activeToken!.length > 18 ? 18 : widget.pushService!.activeToken!.length)}…'
-                          : 'Not registered yet',
-                    ),
-                    if (widget.pushService!.lastError != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        widget.pushService!.lastError!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: LookoutTheme.urgent,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: widget.pushService!.activeToken == null
-                                ? null
-                                : () async {
-                                    await Clipboard.setData(
-                                      ClipboardData(
-                                        text: widget.pushService!.activeToken!,
-                                      ),
-                                    );
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('FCM token copied.'),
-                                      ),
-                                    );
-                                  },
-                            icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: const Text('Copy Token'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _refreshingPush
-                                ? null
-                                : () async {
-                                    setState(() => _refreshingPush = true);
-                                    try {
-                                      await widget.pushService!
-                                          .refreshRegistration();
-                                    } finally {
-                                      if (mounted) {
-                                        setState(() => _refreshingPush = false);
-                                      }
-                                    }
-                                  },
-                            icon: _refreshingPush
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.refresh_rounded, size: 16),
-                            label: const Text('Refresh'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
 
             const SizedBox(height: 14),
 
