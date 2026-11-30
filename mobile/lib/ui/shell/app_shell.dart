@@ -43,12 +43,18 @@ class HomeShell extends StatefulWidget {
     required this.authService,
     required this.onOpenSmokeTest,
     required this.onOpenAccount,
+    this.userEmail,
+    this.availableHomeIds = const [],
+    this.onSelectHome,
     this.demoController,
   });
 
   final String homeId;
   final String uid;
   final String displayName;
+  final String? userEmail;
+  final List<String> availableHomeIds;
+  final ValueChanged<String>? onSelectHome;
   final AppConfig config;
   final FirestoreRepo repo;
   final AlertStorageService storage;
@@ -224,6 +230,10 @@ class _HomeShellState extends State<HomeShell> {
           bridge: widget.bridge,
           telemetry: widget.telemetry,
           pairingService: widget.pairingService,
+          userDisplayName: widget.displayName,
+          userEmail: widget.userEmail,
+          availableHomeIds: widget.availableHomeIds,
+          onSelectHome: widget.onSelectHome,
           demoController: widget.demoController,
           onSignOut: _signOut,
           onOpenSmokeTest: widget.onOpenSmokeTest,

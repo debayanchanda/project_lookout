@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { formatHomeTime, formatOrdinal, timestampToMillis } from './time';
 import type {
   AlertDoc,
@@ -476,7 +477,7 @@ async function sendTelegramPhoto(
 
 /**
  * Pure, testable multi-channel notification dispatcher.
- *  - Deduplicates retries via durable `_deliveries/{alertId}_{transitionKey}`.
+ *  - Deduplicates retries by home, alert and transition.
  *  - Sends FCM multicast to all member tokens and removes unregistered tokens.
  *  - Sends Telegram (`sendPhoto` when `hasImage && !demo`, else `sendMessage`) to verified contacts.
  *  - Enqueues email documents in the `mail` collection (Trigger Email extension) when `!demo`.
@@ -490,7 +491,9 @@ export async function dispatchAlertNotification(
   const nowMs = deps.now();
   const { homeId, alertId, home, alert, members, contacts, transition, transitionKey } = params;
   const escalationLevel = params.escalationLevel ?? alert.escalationLevel ?? 0;
-  const deliveryId = `${alertId}_${transitionKey}`;
+  const deliveryId = createHash('sha256')
+    .update(JSON.stringify([homeId, alertId, transitionKey]))
+    .digest('hex');
 
   // 1. Durable idempotency guard so Cloud Function retries never duplicate sends.
   let claimed = true;

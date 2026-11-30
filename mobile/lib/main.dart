@@ -48,12 +48,7 @@ Future<void> main() async {
   final localRulesStore = LocalRulesStore();
   await localRulesStore.load();
 
-  runApp(
-    LookoutApp(
-      config: config,
-      localRulesStore: localRulesStore,
-    ),
-  );
+  runApp(LookoutApp(config: config, localRulesStore: localRulesStore));
 }
 
 class LookoutApp extends StatefulWidget {
@@ -80,7 +75,19 @@ class _LookoutAppState extends State<LookoutApp> {
   final _demoController = DemoHomeController();
   late final PushService _pushService = PushService(repo: _repo);
 
-  String? _selectedHomeId;
+  ({String uid, String homeId})? _selectedHome;
+  bool _selectedHomeConfirmed = false;
+  late final Stream<User?> _authStream = _authService.authStateChanges;
+  String? _watchedUid;
+  Stream<UserDoc?>? _userStream;
+
+  Stream<UserDoc?> _userStreamFor(String uid) {
+    if (_watchedUid != uid || _userStream == null) {
+      _watchedUid = uid;
+      _userStream = _repo.watchUser(uid);
+    }
+    return _userStream!;
+  }
 
   @override
   void dispose() {
@@ -92,10 +99,7 @@ class _LookoutAppState extends State<LookoutApp> {
   void _openSmokeTest(BuildContext navCtx) {
     Navigator.of(navCtx).push(
       MaterialPageRoute<void>(
-        builder: (_) => SmokeTestScreen(
-          bridge: _bridge,
-          config: widget.config,
-        ),
+        builder: (_) => SmokeTestScreen(bridge: _bridge, config: widget.config),
       ),
     );
   }
@@ -115,23 +119,48 @@ class _LookoutAppState extends State<LookoutApp> {
     );
   }
 
-  void _openAccountConnect(BuildContext navCtx, User? currentUser) {
-    Navigator.of(navCtx).push(
+  Future<void> _openAccountConnect(
+    BuildContext navCtx,
+    User? currentUser,
+  ) async {
+    if (currentUser == null) {
+      final signedIn = await Navigator.of(navCtx).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (routeCtx) => SignInScreen(
+            authService: _authService,
+            onOpenSmokeTest: () => _openSmokeTest(routeCtx),
+            onOpenRulesPreview: () => _openRulesPreview(routeCtx),
+          ),
+        ),
+      );
+      if (signedIn != true || !navCtx.mounted) return;
+      currentUser = _authService.currentUser;
+      if (currentUser == null) return;
+
+      try {
+        final profile = await _repo.watchUser(currentUser.uid).first;
+        if (profile != null && profile.homes.isNotEmpty) return;
+      } catch (_) {
+        // Pairing reports Firebase errors if the signed-in profile is inaccessible.
+      }
+      if (!navCtx.mounted || _authService.currentUser?.uid != currentUser.uid) {
+        return;
+      }
+    }
+
+    final uid = currentUser.uid;
+    await Navigator.of(navCtx).push(
       MaterialPageRoute<void>(
         builder: (routeCtx) {
-          if (currentUser == null) {
-            return SignInScreen(
-              authService: _authService,
-              onOpenSmokeTest: () => _openSmokeTest(routeCtx),
-              onOpenRulesPreview: () => _openRulesPreview(routeCtx),
-            );
-          }
           return JoinHomeScreen(
-            uid: currentUser.uid,
+            uid: uid,
             pairingService: _pairingService,
             authService: _authService,
             onJoinedHome: (id) {
-              setState(() => _selectedHomeId = id);
+              setState(() {
+                _selectedHomeConfirmed = false;
+                _selectedHome = (uid: uid, homeId: id);
+              });
               Navigator.of(routeCtx).pop();
             },
             onOpenSmokeTest: () => _openSmokeTest(routeCtx),
@@ -150,24 +179,49 @@ class _LookoutAppState extends State<LookoutApp> {
       home: Builder(
         builder: (navCtx) {
           return StreamBuilder<User?>(
-            stream: _authService.authStateChanges,
+            stream: _authStream,
             builder: (context, authSnap) {
               final user = authSnap.data;
+
+              if (user == null) {
+                _selectedHome = null;
+                _selectedHomeConfirmed = false;
+                _watchedUid = null;
+                _userStream = null;
+              }
 
               // Signed in -> check for real provisioned homes; fall back to
               // interactive Preview Shell so user always gets the full 3-tab app.
               if (user != null) {
                 return StreamBuilder<UserDoc?>(
-                  stream: _repo.watchUser(user.uid),
+                  stream: _userStreamFor(user.uid),
                   builder: (context, userDocSnap) {
                     final homes = userDocSnap.data?.homes ?? const <String>[];
-                    final activeHomeId = _selectedHomeId ??
-                        (homes.isNotEmpty ? homes.first : null);
-                    final name = (userDocSnap.data?.displayName ??
-                            user.displayName ??
-                            user.email ??
-                            'Caregiver')
-                        .trim();
+                    final selected = _selectedHome;
+                    String? activeHomeId;
+                    if (selected != null && selected.uid == user.uid) {
+                      if (homes.contains(selected.homeId)) {
+                        _selectedHomeConfirmed = true;
+                        activeHomeId = selected.homeId;
+                      } else if (userDocSnap.hasData && _selectedHomeConfirmed) {
+                        // Previously confirmed home was deleted or membership revoked.
+                        _selectedHome = null;
+                        _selectedHomeConfirmed = false;
+                        activeHomeId = homes.isNotEmpty ? homes.last : null;
+                      } else {
+                        // Just joined/entered via JoinHomeScreen; allow while user doc syncs.
+                        activeHomeId = selected.homeId;
+                      }
+                    } else {
+                      // Default to the most recently added/created home.
+                      activeHomeId = homes.isNotEmpty ? homes.last : null;
+                    }
+                    final name =
+                        (userDocSnap.data?.displayName ??
+                                user.displayName ??
+                                user.email ??
+                                'Caregiver')
+                            .trim();
 
                     if (activeHomeId != null) {
                       return HomeShell(
@@ -175,6 +229,14 @@ class _LookoutAppState extends State<LookoutApp> {
                         homeId: activeHomeId,
                         uid: user.uid,
                         displayName: name.isEmpty ? 'Caregiver' : name,
+                        userEmail: user.email,
+                        availableHomeIds: homes,
+                        onSelectHome: (id) {
+                          setState(() {
+                            _selectedHomeConfirmed = homes.contains(id);
+                            _selectedHome = (uid: user.uid, homeId: id);
+                          });
+                        },
                         config: widget.config,
                         repo: _repo,
                         storage: _storage,
@@ -194,6 +256,8 @@ class _LookoutAppState extends State<LookoutApp> {
                       homeId: _demoController.home.id,
                       uid: user.uid,
                       displayName: name.isEmpty ? 'You' : name,
+                      userEmail: user.email,
+                      availableHomeIds: homes,
                       config: widget.config,
                       repo: _repo,
                       storage: _storage,

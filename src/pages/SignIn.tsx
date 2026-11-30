@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertOctagon,
@@ -11,7 +11,11 @@ import {
   Play,
   ShieldCheck,
 } from 'lucide-react';
-import { signInWithGoogle } from '@/data/auth';
+import {
+  completeGoogleRedirectSignIn,
+  signInWithGoogle,
+  watchAuth,
+} from '@/data/auth';
 import { firestoreRepos } from '@/data/repos';
 import { Disclaimer } from '@/ui';
 
@@ -23,6 +27,12 @@ function formatAuthError(err: unknown): string {
 
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Sign-in was cancelled. Try again whenever you are ready.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Pop-up was blocked by your browser. Allow pop-ups for this site (or use Chrome) and try again.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This domain is not authorized for Google sign-in. Open the hosted portal or localhost.';
   }
   if (code === 'auth/network-request-failed') {
     return 'Could not reach the sign-in service. Check your internet connection and try again.';
@@ -37,6 +47,70 @@ export function SignIn() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const navigatedRef = useRef(false);
+
+  const finishSignedInUser = useCallback(
+    async (user: { uid: string; displayName: string | null }) => {
+      if (navigatedRef.current) return;
+      navigatedRef.current = true;
+      setBusy(true);
+      try {
+        try {
+          await firestoreRepos.users.ensureProfile(
+            user.uid,
+            user.displayName ?? 'Caregiver',
+          );
+        } catch {
+          // Profile creation may be provisioned server-side; continue safely
+        }
+
+        let existingHomes: string[] = [];
+        try {
+          const profile = await firestoreRepos.users.get(user.uid);
+          if (profile && Array.isArray(profile.homes)) {
+            existingHomes = profile.homes;
+          }
+        } catch {
+          // Fall back to setup wizard if profile cannot be read yet
+        }
+
+        if (existingHomes.length > 0) {
+          navigate(`/home/${existingHomes[0]}`);
+        } else {
+          navigate('/setup');
+        }
+      } catch (err) {
+        navigatedRef.current = false;
+        setError(formatAuthError(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [navigate],
+  );
+
+  useEffect(() => {
+    let active = true;
+    void completeGoogleRedirectSignIn()
+      .then((user) => {
+        if (active && user) {
+          void finishSignedInUser(user);
+        }
+      })
+      .catch((err) => {
+        if (active) setError(formatAuthError(err));
+      });
+
+    const unsub = watchAuth((u) => {
+      if (active && u && !u.isAnonymous) {
+        void finishSignedInUser(u);
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [finishSignedInUser]);
 
   const handleGoogleSignIn = async () => {
     if (busy) return;
@@ -45,33 +119,9 @@ export function SignIn() {
 
     try {
       const user = await signInWithGoogle();
-      try {
-        await firestoreRepos.users.ensureProfile(
-          user.uid,
-          user.displayName ?? 'Caregiver',
-        );
-      } catch {
-        // Profile creation may be provisioned server-side; continue safely
-      }
-
-      let existingHomes: string[] = [];
-      try {
-        const profile = await firestoreRepos.users.get(user.uid);
-        if (profile && Array.isArray(profile.homes)) {
-          existingHomes = profile.homes;
-        }
-      } catch {
-        // Fall back to setup wizard if profile cannot be read yet
-      }
-
-      if (existingHomes.length > 0) {
-        navigate(`/home/${existingHomes[0]}`);
-      } else {
-        navigate('/setup');
-      }
+      await finishSignedInUser(user);
     } catch (err) {
       setError(formatAuthError(err));
-    } finally {
       setBusy(false);
     }
   };

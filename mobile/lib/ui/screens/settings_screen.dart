@@ -28,6 +28,10 @@ class SettingsScreen extends StatefulWidget {
     required this.onSignOut,
     required this.onOpenSmokeTest,
     required this.onSwitchHome,
+    this.userDisplayName,
+    this.userEmail,
+    this.availableHomeIds = const [],
+    this.onSelectHome,
     this.demoController,
   });
 
@@ -39,6 +43,10 @@ class SettingsScreen extends StatefulWidget {
   final AiTelemetryStore telemetry;
   final PairingService pairingService;
   final DemoHomeController? demoController;
+  final String? userDisplayName;
+  final String? userEmail;
+  final List<String> availableHomeIds;
+  final ValueChanged<String>? onSelectHome;
   final VoidCallback onSignOut;
   final VoidCallback onOpenSmokeTest;
   final VoidCallback onSwitchHome;
@@ -61,62 +69,181 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isPreview = widget.demoController != null;
+    final hasSignedInUser =
+        widget.userEmail != null && widget.userEmail!.trim().isNotEmpty;
+    final displayName = (widget.userDisplayName ?? '').trim().isNotEmpty
+        ? widget.userDisplayName!.trim()
+        : (hasSignedInUser ? widget.userEmail! : 'Guest (Preview)');
+    final initial = displayName.isNotEmpty ? displayName[0].toUpperCase() : 'L';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
         children: [
-          if (isPreview) ...[
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [LookoutTheme.primaryDark, LookoutTheme.primaryDeep],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+          // Account & Connected Home Card (always visible at top)
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: LookoutTheme.cardBg,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: LookoutTheme.border),
+              boxShadow: LookoutTheme.softShadow,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor: LookoutTheme.primaryDark,
+                      child: Text(
+                        initial,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            displayName,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: LookoutTheme.ink,
+                            ),
+                          ),
+                          Text(
+                            hasSignedInUser
+                                ? widget.userEmail!
+                                : 'Not signed in with Google yet',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: LookoutTheme.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isPreview
+                            ? LookoutTheme.subtleFill
+                            : LookoutTheme.okBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        isPreview ? 'Preview' : 'Live',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: isPreview
+                              ? LookoutTheme.muted
+                              : LookoutTheme.ok,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                const SizedBox(height: 12),
+                const Divider(height: 1),
+                const SizedBox(height: 10),
+                _SettingsInfoRow(
+                  label: 'Active home',
+                  value: widget.home.name,
+                ),
+                _SettingsInfoRow(
+                  label: 'Home ID',
+                  value: widget.home.id,
+                ),
+                if (!isPreview && widget.availableHomeIds.length > 1) ...[
+                  const SizedBox(height: 6),
                   const Text(
-                    'Connect a real Home Hub',
+                    'Switch between your homes',
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: LookoutTheme.muted,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    "You're viewing sample data for Mum's Flat while running real on-device AI on this phone. Sign in with Google to pair your home's camera Hub.",
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.84),
-                      fontSize: 13.5,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      widget.onSwitchHome();
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: LookoutTheme.primaryDark,
-                      minimumSize: const Size(double.infinity, 46),
-                    ),
-                    icon: const Icon(Icons.login_rounded, size: 18),
-                    label: const Text('Sign in & Pair Real Home'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < widget.availableHomeIds.length; i++)
+                        ChoiceChip(
+                          label: Text(
+                            widget.availableHomeIds[i] == widget.home.id
+                                ? 'Home ${i + 1} (current)'
+                                : 'Home ${i + 1} · ${widget.availableHomeIds[i].substring(0, widget.availableHomeIds[i].length > 6 ? 6 : widget.availableHomeIds[i].length)}',
+                          ),
+                          selected: widget.availableHomeIds[i] == widget.home.id,
+                          onSelected: (_) {
+                            final id = widget.availableHomeIds[i];
+                            if (id != widget.home.id) {
+                              widget.onSelectHome?.call(id);
+                              Navigator.of(context).pop();
+                            }
+                          },
+                        ),
+                    ],
                   ),
                 ],
-              ),
+                const SizedBox(height: 12),
+                if (!hasSignedInUser)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        widget.onSwitchHome();
+                      },
+                      icon: const Icon(Icons.login_rounded, size: 18),
+                      label: const Text('Sign in with Google & Pair Home'),
+                    ),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            widget.onSwitchHome();
+                          },
+                          icon: const Icon(Icons.add_home_outlined, size: 17),
+                          label: const Text('Join Home'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).pop();
+                            widget.onSignOut();
+                          },
+                          icon: const Icon(Icons.logout_rounded, size: 17),
+                          label: const Text('Sign Out'),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
             ),
-            const SizedBox(height: 14),
-          ],
+          ),
+          const SizedBox(height: 14),
 
           // Family Contacts & Escalation Chain
           FamilyContactsCard(
@@ -304,32 +431,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     label: const Text('Open Hybrid AI Smoke Test'),
                   ),
                 ),
-                if (!isPreview) ...[
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            widget.onSwitchHome();
-                          },
-                          child: const Text('Switch Home'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            widget.onSignOut();
-                          },
-                          child: const Text('Sign Out'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
               ],
             ),
           ),

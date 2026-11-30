@@ -55,10 +55,12 @@ export function createAdminNotifyDeps(db: Firestore): NotifyDeps {
     },
     fetchFn: fetch,
     claimDelivery: async (deliveryId, meta) => {
-      const ref = db.collection(DELIVERIES_COLLECTION).doc(deliveryId);
+      const deliveries = db.collection(DELIVERIES_COLLECTION);
+      const ref = deliveries.doc(deliveryId);
+      const legacyRef = deliveries.doc(`${meta.alertId}_${meta.transitionKey}`);
       return db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        if (snap.exists) {
+        const [current, legacy] = await tx.getAll(ref, legacyRef);
+        if (current.exists || legacy.data()?.homeId === meta.homeId) {
           return false;
         }
         tx.set(ref, {

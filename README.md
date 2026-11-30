@@ -132,6 +132,9 @@ npm run dev
 ```
 
 ### 5. Run Test Suites
+
+For web-to-mobile pairing, alerts, and phone verification, see the [integration testing guide](docs/integration-testing.md).
+
 ```bash
 # Type check + Web unit tests
 npm run typecheck

@@ -341,7 +341,7 @@ describe('dispatchAlertNotification', () => {
     expect(h.sentMails[0]!.message.subject).toContain('3rd notice');
   });
 
-  it('deduplicates retries using durable _deliveries/{alertId}_{transitionKey}', async () => {
+  it('deduplicates retries within a home without suppressing alerts in other homes', async () => {
     const h = makeHarness();
 
     const first = await dispatchAlertNotification(h.deps, {
@@ -355,7 +355,6 @@ describe('dispatchAlertNotification', () => {
       transitionKey: 'created',
     });
     expect(first.skippedDuplicate).toBe(false);
-    expect(h.deliveries.has('alert_dup_created')).toBe(true);
 
     const retry = await dispatchAlertNotification(h.deps, {
       homeId: 'home_1',
@@ -371,6 +370,19 @@ describe('dispatchAlertNotification', () => {
     expect(retry.fcmSentCount).toBe(0);
     expect(h.sentFcm).toHaveLength(1);
     expect(h.sentMails).toHaveLength(1);
+
+    const otherHome = await dispatchAlertNotification(h.deps, {
+      homeId: 'home_2',
+      alertId: 'alert_dup',
+      home: { name: 'Another home', timezone: 'UTC', demo: false },
+      alert: makeAlert(),
+      members: h.members,
+      contacts: h.contacts,
+      transition: 'created',
+      transitionKey: 'created',
+    });
+    expect(otherHome.skippedDuplicate).toBe(false);
+    expect(h.sentFcm).toHaveLength(2);
   });
 
   it('never throws on channel failures, records notifyErrors, and redacts Telegram bot token', async () => {

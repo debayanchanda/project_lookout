@@ -244,11 +244,11 @@ export async function openWebRtcSource(
 
     const contentType = response.headers.get('content-type') ?? '';
     const bodyText = await response.text();
-    let answerSdp = bodyText.trim();
+    let answerSdp = bodyText;
 
-    if (contentType.includes('application/json') || answerSdp.startsWith('{')) {
+    if (contentType.includes('application/json') || bodyText.trimStart().startsWith('{')) {
       try {
-        const parsedJson = JSON.parse(answerSdp) as { sdp?: string; value?: string };
+        const parsedJson = JSON.parse(bodyText) as { sdp?: string; value?: string };
         if (typeof parsedJson.sdp === 'string') {
           answerSdp = parsedJson.sdp;
         } else if (typeof parsedJson.value === 'string') {
@@ -258,6 +258,8 @@ export async function openWebRtcSource(
         // keep raw text
       }
     }
+
+    answerSdp = `${answerSdp.trim().replace(/\r?\n/g, '\r\n')}\r\n`;
 
     if (!answerSdp.includes('v=0')) {
       throw new Error('go2rtc returned an unexpected WebRTC answer (missing SDP session description).');

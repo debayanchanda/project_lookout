@@ -7,6 +7,7 @@
  *    is unconfigured or the browser is offline.
  */
 import {
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInAnonymously,
@@ -80,6 +81,20 @@ export async function signInWithGoogle(): Promise<User> {
     }
     throw err;
   }
+}
+
+/**
+ * Completes a pending Google redirect sign-in if the browser returned from
+ * `signInWithRedirect` (e.g. when popups were blocked).
+ */
+export async function completeGoogleRedirectSignIn(): Promise<User | null> {
+  if (!firebaseConfigured || !auth) return null;
+  const cred = await getRedirectResult(auth);
+  if (cred?.user) {
+    setLocalFallbackUser(null);
+    return cred.user;
+  }
+  return null;
 }
 
 /**

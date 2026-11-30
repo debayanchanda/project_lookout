@@ -68,7 +68,12 @@ class _JoinHomeScreenState extends State<JoinHomeScreen> {
         title: const Text('Join a Home'),
         actions: [
           TextButton(
-            onPressed: widget.authService.signOut,
+            onPressed: _busy
+                ? null
+                : () async {
+                    await widget.authService.signOut();
+                    if (context.mounted) Navigator.of(context).pop();
+                  },
             child: const Text('Sign out'),
           ),
         ],

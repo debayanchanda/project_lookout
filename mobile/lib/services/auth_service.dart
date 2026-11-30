@@ -21,7 +21,12 @@ class AuthService {
     if (kIsWeb) {
       cred = await _auth.signInWithPopup(GoogleAuthProvider());
     } else {
-      await (_googleInitialization ??= GoogleSignIn.instance.initialize());
+      final initFuture = _googleInitialization ??=
+          GoogleSignIn.instance.initialize().catchError((Object e, StackTrace st) {
+        _googleInitialization = null;
+        Error.throwWithStackTrace(e, st);
+      });
+      await initFuture;
       final account = await GoogleSignIn.instance.authenticate();
       final idToken = account.authentication.idToken;
       if (idToken == null) {
@@ -58,7 +63,11 @@ class AuthService {
   Future<void> signOut() async {
     await _auth.signOut();
     if (!kIsWeb && _googleInitialization != null) {
-      await GoogleSignIn.instance.signOut();
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (e) {
+        debugPrint('google signOut note: $e');
+      }
     }
   }
 }

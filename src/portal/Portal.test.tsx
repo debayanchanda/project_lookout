@@ -16,6 +16,7 @@ vi.mock('@/data/auth', () => ({
   signInWithGoogle: vi.fn(async () => {
     throw new Error('Firebase Auth is not configured in this test.');
   }),
+  completeGoogleRedirectSignIn: vi.fn(async () => null),
   signOutUser: vi.fn(async () => {}),
   watchAuth: vi.fn((cb: (user: null) => void) => {
     cb(null);
