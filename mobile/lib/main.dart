@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'ai/ai_telemetry.dart';
 import 'ai/time_parse.dart';
 import 'config/constants.dart';
@@ -54,7 +55,16 @@ Future<void> main() async {
   final localRulesStore = LocalRulesStore();
   await localRulesStore.load();
 
-  runApp(LookoutApp(config: config, localRulesStore: localRulesStore));
+  // Preload the Liquid Glass fragment shaders so the first frame doesn't jank.
+  await LiquidGlassWidgets.initialize();
+
+  runApp(
+    LiquidGlassWidgets.wrap(
+      // MaterialApp: honour the app's ThemeData brightness for glass.
+      brightnessResolver: Theme.maybeBrightnessOf,
+      child: LookoutApp(config: config, localRulesStore: localRulesStore),
+    ),
+  );
 }
 
 class LookoutApp extends StatefulWidget {
@@ -209,7 +219,8 @@ class _LookoutAppState extends State<LookoutApp> {
                       if (homes.contains(selected.homeId)) {
                         _selectedHomeConfirmed = true;
                         activeHomeId = selected.homeId;
-                      } else if (userDocSnap.hasData && _selectedHomeConfirmed) {
+                      } else if (userDocSnap.hasData &&
+                          _selectedHomeConfirmed) {
                         // Previously confirmed home was deleted or membership revoked.
                         _selectedHome = null;
                         _selectedHomeConfirmed = false;

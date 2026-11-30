@@ -48,6 +48,7 @@ dependencies:
   shared_preferences: ^2.5.3
   google_sign_in: ^7.2.0
   flutter_webrtc: ^1.7.0
+  liquid_glass_widgets: ^1.23.0
 
 dev_dependencies:
   flutter_test:

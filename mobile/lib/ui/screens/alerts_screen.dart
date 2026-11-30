@@ -9,6 +9,7 @@ import '../../models/timeline.dart';
 import '../../services/firestore_repo.dart';
 import '../../services/storage_service.dart';
 import '../theme.dart';
+import '../widgets/liquid_glass.dart';
 import '../widgets/shared_widgets.dart';
 import 'alert_detail_screen.dart';
 
@@ -61,7 +62,8 @@ class _AlertsScreenState extends State<AlertsScreen> {
   DaySummaryResult? _summary;
   String? _localHighlightTime;
 
-  String? get _effectiveHighlight => _localHighlightTime ?? widget.highlightedTime;
+  String? get _effectiveHighlight =>
+      _localHighlightTime ?? widget.highlightedTime;
 
   Future<void> _generateBrief() async {
     if (_summarising) return;
@@ -112,21 +114,26 @@ class _AlertsScreenState extends State<AlertsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final openUrgent =
-        widget.alerts.where((a) => a.isOpen && a.isUrgent).toList();
+    final openUrgent = widget.alerts
+        .where((a) => a.isOpen && a.isUrgent)
+        .toList();
     final heroAlert = openUrgent.isNotEmpty ? openUrgent.first : null;
     final latestNote = widget.notes.isNotEmpty ? widget.notes.first : null;
 
     // Build unified chronological feed (alerts except heroAlert + activity notes)
     final feedItems = <_FeedItem>[
       for (final a in widget.alerts)
-        if (heroAlert == null || a.id != heroAlert.id)
-          _FeedItem.alert(a),
+        if (heroAlert == null || a.id != heroAlert.id) _FeedItem.alert(a),
       for (final n in widget.notes) _FeedItem.note(n),
     ]..sort((a, b) => b.timestampMs.compareTo(a.timestampMs));
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 112),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        6 + MediaQuery.paddingOf(context).top,
+        16,
+        16 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         if (widget.onConnectHomeTap != null) ...[
           _SampleHomeBanner(onConnect: widget.onConnectHomeTap!),
@@ -218,14 +225,15 @@ class _AlertsScreenState extends State<AlertsScreen> {
               _NoteFeedRow(
                 note: feedItems[i].note!,
                 timezone: widget.home.timezone,
-                highlighted: _effectiveHighlight != null &&
+                highlighted:
+                    _effectiveHighlight != null &&
                     _noteMatchesTime(
                       feedItems[i].note!,
                       widget.home.timezone,
                       _effectiveHighlight!,
                     ),
-                isLast: i == feedItems.length - 1 ||
-                    feedItems[i + 1].alert != null,
+                isLast:
+                    i == feedItems.length - 1 || feedItems[i + 1].alert != null,
               ),
           ],
       ],
@@ -257,13 +265,10 @@ class _SampleHomeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: LookoutTheme.subtleFill,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: LookoutTheme.border),
-      ),
+      borderRadius: BorderRadius.circular(16),
+      baseColor: LookoutTheme.subtleFill,
       child: Row(
         children: [
           const Icon(
@@ -337,8 +342,10 @@ class _UrgentHeroCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.18),
                   borderRadius: BorderRadius.circular(999),
@@ -436,9 +443,7 @@ class _UrgentHeroCard extends StatelessWidget {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.white,
                   backgroundColor: Colors.white.withValues(alpha: 0.12),
-                  side: BorderSide(
-                    color: Colors.white.withValues(alpha: 0.3),
-                  ),
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
                   minimumSize: const Size(0, 46),
                 ),
                 child: const Text('AI Trace'),
@@ -505,8 +510,8 @@ class _HomePulseHero extends StatelessWidget {
                 privacyOn
                     ? 'Privacy mode active · Safety still on'
                     : (online
-                        ? 'Home Hub monitoring privately'
-                        : 'Home Hub offline'),
+                          ? 'Home Hub monitoring privately'
+                          : 'Home Hub offline'),
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.88),
                   fontSize: 12.5,
@@ -601,14 +606,8 @@ class _InlineDailyBriefCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SurfaceCard(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: LookoutTheme.cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: LookoutTheme.border),
-        boxShadow: LookoutTheme.softShadow,
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -746,8 +745,9 @@ class _GlassMetric extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
+        color: Colors.white.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -789,133 +789,124 @@ class _AlertFeedCard extends StatelessWidget {
         : null;
     final timeStr = formatHomeTime(alert.detectedAtMs, home.timezone);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: LookoutTheme.cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isUrgentOpen
-              ? LookoutTheme.urgent.withValues(alpha: 0.55)
-              : LookoutTheme.border,
-          width: isUrgentOpen ? 1.5 : 1,
-        ),
-        boxShadow: LookoutTheme.softShadow,
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(15),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return SurfaceCard(
+      padding: const EdgeInsets.all(15),
+      borderColor: isUrgentOpen
+          ? LookoutTheme.urgent.withValues(alpha: 0.55)
+          : null,
+      borderWidth: isUrgentOpen ? 1.5 : 1,
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  _SeverityChip(severity: alert.severity, status: alert.status),
-                  const Spacer(),
-                  Text(
-                    timeStr,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: LookoutTheme.muted,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
+              _SeverityChip(severity: alert.severity, status: alert.status),
+              const Spacer(),
               Text(
-                alert.title,
+                timeStr,
                 style: const TextStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2,
-                  color: LookoutTheme.ink,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: LookoutTheme.muted,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
-              if (alert.contextLine.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  alert.contextLine,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    color: LookoutTheme.muted,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-              if (decisionText != null || alert.isEffectivelySentLate) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (decisionText != null)
-                      RouteBadge(
-                        source: alert.decision == 'confirmed_on_device'
-                            ? 'on_device'
-                            : (alert.decision == 'confirmed_in_cloud'
-                                ? 'in_cloud'
-                                : 'pose_only'),
-                        labelOverride: decisionText,
-                      ),
-                    if (alert.isEffectivelySentLate)
-                      const RouteBadge(
-                        source: 'blocked',
-                        labelOverride: 'Sent late (Hub was offline)',
-                      ),
-                  ],
-                ),
-              ],
-              if (alert.isAcknowledged) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(Icons.check_circle_rounded,
-                        size: 15, color: LookoutTheme.ok),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'Handled by ${alert.ackByName ?? "family"}${alert.ackNote != null ? " · ${alert.ackNote}" : ""}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: LookoutTheme.ok,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (onQuickAck != null) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: onQuickAck,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 42),
-                        ),
-                        icon: const Icon(Icons.check_circle_outline, size: 17),
-                        label: const Text('Acknowledge'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: onTap,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 42),
-                      ),
-                      child: const Text('AI Trace'),
-                    ),
-                  ],
-                ),
-              ],
             ],
           ),
-        ),
+          const SizedBox(height: 8),
+          Text(
+            alert.title,
+            style: const TextStyle(
+              fontSize: 16.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
+              color: LookoutTheme.ink,
+            ),
+          ),
+          if (alert.contextLine.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              alert.contextLine,
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: LookoutTheme.muted,
+                height: 1.4,
+              ),
+            ),
+          ],
+          if (decisionText != null || alert.isEffectivelySentLate) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (decisionText != null)
+                  RouteBadge(
+                    source: alert.decision == 'confirmed_on_device'
+                        ? 'on_device'
+                        : (alert.decision == 'confirmed_in_cloud'
+                              ? 'in_cloud'
+                              : 'pose_only'),
+                    labelOverride: decisionText,
+                  ),
+                if (alert.isEffectivelySentLate)
+                  const RouteBadge(
+                    source: 'blocked',
+                    labelOverride: 'Sent late (Hub was offline)',
+                  ),
+              ],
+            ),
+          ],
+          if (alert.isAcknowledged) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_rounded,
+                  size: 15,
+                  color: LookoutTheme.ok,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Handled by ${alert.ackByName ?? "family"}${alert.ackNote != null ? " · ${alert.ackNote}" : ""}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: LookoutTheme.ok,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (onQuickAck != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: onQuickAck,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                    ),
+                    icon: const Icon(Icons.check_circle_outline, size: 17),
+                    label: const Text('Acknowledge'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: onTap,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                  ),
+                  child: const Text('AI Trace'),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1061,43 +1052,43 @@ class _SeverityChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final (label, icon, fg, bg) = switch (status) {
       'acknowledged' => (
-          'Acknowledged',
-          Icons.check_circle_outline,
-          LookoutTheme.ok,
-          LookoutTheme.okBg,
-        ),
+        'Acknowledged',
+        Icons.check_circle_outline,
+        LookoutTheme.ok,
+        LookoutTheme.okBg,
+      ),
       'resolved' || 'auto_resolved' => (
-          status == 'auto_resolved' ? 'Auto-resolved' : 'Resolved',
-          Icons.task_alt_rounded,
-          LookoutTheme.muted,
-          LookoutTheme.subtleFill,
-        ),
+        status == 'auto_resolved' ? 'Auto-resolved' : 'Resolved',
+        Icons.task_alt_rounded,
+        LookoutTheme.muted,
+        LookoutTheme.subtleFill,
+      ),
       'unanswered' => (
-          'Unanswered',
-          Icons.priority_high_rounded,
+        'Unanswered',
+        Icons.priority_high_rounded,
+        LookoutTheme.urgent,
+        LookoutTheme.urgentBg,
+      ),
+      _ => switch (severity) {
+        'urgent' => (
+          'Urgent · Open',
+          Icons.notification_important_rounded,
           LookoutTheme.urgent,
           LookoutTheme.urgentBg,
         ),
-      _ => switch (severity) {
-          'urgent' => (
-              'Urgent · Open',
-              Icons.notification_important_rounded,
-              LookoutTheme.urgent,
-              LookoutTheme.urgentBg,
-            ),
-          'info' => (
-              'Info',
-              Icons.info_outline_rounded,
-              LookoutTheme.info,
-              LookoutTheme.infoBg,
-            ),
-          _ => (
-              'Check-in · Open',
-              Icons.warning_amber_rounded,
-              LookoutTheme.warning,
-              LookoutTheme.warningBg,
-            ),
-        },
+        'info' => (
+          'Info',
+          Icons.info_outline_rounded,
+          LookoutTheme.info,
+          LookoutTheme.infoBg,
+        ),
+        _ => (
+          'Check-in · Open',
+          Icons.warning_amber_rounded,
+          LookoutTheme.warning,
+          LookoutTheme.warningBg,
+        ),
+      },
     };
 
     return Container(

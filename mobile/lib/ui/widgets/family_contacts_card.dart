@@ -4,6 +4,7 @@ import '../../demo/demo_home_data.dart';
 import '../../models/home.dart';
 import '../../services/pairing_service.dart';
 import '../theme.dart';
+import 'liquid_glass.dart';
 
 class FamilyContactsCard extends StatefulWidget {
   const FamilyContactsCard({
@@ -51,9 +52,7 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _sendingContactId = null);
     }
@@ -61,24 +60,20 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
 
   Future<void> _inviteSibling() async {
     if (widget.demoController != null) {
-      _showInviteDialog(
-        code: '482915',
-        isPreview: true,
-      );
+      _showInviteDialog(code: '482915', isPreview: true);
       return;
     }
 
     setState(() => _generatingInvite = true);
     try {
-      final created =
-          await widget.pairingService.createCaregiverCode(widget.home.id);
+      final created = await widget.pairingService.createCaregiverCode(
+        widget.home.id,
+      );
       if (!mounted) return;
       _showInviteDialog(code: created.code, isPreview: false);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     } finally {
       if (mounted) setState(() => _generatingInvite = false);
     }
@@ -225,14 +220,8 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return SurfaceCard(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: LookoutTheme.cardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: LookoutTheme.border),
-        boxShadow: LookoutTheme.softShadow,
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -265,10 +254,7 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
                     ),
                     Text(
                       'Urgent alerts never give up until acknowledged',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: LookoutTheme.muted,
-                      ),
+                      style: TextStyle(fontSize: 12, color: LookoutTheme.muted),
                     ),
                   ],
                 ),
@@ -294,8 +280,11 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
                     active: true,
                   ),
                 ),
-                Icon(Icons.arrow_forward_rounded,
-                    size: 14, color: LookoutTheme.muted),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 14,
+                  color: LookoutTheme.muted,
+                ),
                 Expanded(
                   child: _EscalationStep(
                     time: '2 min',
@@ -303,8 +292,11 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
                     active: false,
                   ),
                 ),
-                Icon(Icons.arrow_forward_rounded,
-                    size: 14, color: LookoutTheme.muted),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 14,
+                  color: LookoutTheme.muted,
+                ),
                 Expanded(
                   child: _EscalationStep(
                     time: '5 min',
@@ -375,7 +367,9 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
                               const SizedBox(width: 6),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 2),
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: c.isMain
                                       ? LookoutTheme.okBg
@@ -401,14 +395,19 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
                             children: [
                               if (c.hasPush)
                                 const _ChannelChip(
-                                    label: 'Phone Push', verified: true),
+                                  label: 'Phone Push',
+                                  verified: true,
+                                ),
                               if (c.hasTelegram)
                                 _ChannelChip(
-                                    label: 'Telegram',
-                                    verified: c.telegramVerified),
+                                  label: 'Telegram',
+                                  verified: c.telegramVerified,
+                                ),
                               if (c.hasEmail)
                                 _ChannelChip(
-                                    label: 'Email', verified: c.emailVerified),
+                                  label: 'Email',
+                                  verified: c.emailVerified,
+                                ),
                             ],
                           ),
                         ],
