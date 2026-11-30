@@ -8,6 +8,8 @@ import '../../models/home.dart';
 import '../../services/firestore_repo.dart';
 import '../../services/storage_service.dart';
 import '../theme.dart';
+import '../widgets/lookout_header.dart';
+import '../widgets/liquid_glass.dart';
 import '../widgets/shared_widgets.dart';
 
 class AlertDetailScreen extends StatefulWidget {
@@ -79,8 +81,9 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
         builder: (context, _) {
           final alert = demo.alertById(widget.alertId) ?? widget.initialAlert;
           if (alert == null) {
-            return Scaffold(
-              appBar: AppBar(title: const Text('Alert Details')),
+            return LookoutPageScaffold(
+              title: 'Alert Details',
+              homeName: widget.home.name,
               body: const Center(child: Text('Alert not found.')),
             );
           }
@@ -95,8 +98,9 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
       builder: (context, snapshot) {
         final alert = snapshot.data;
         if (alert == null) {
-          return Scaffold(
-            appBar: AppBar(title: const Text('Alert Details')),
+          return LookoutPageScaffold(
+            title: 'Alert Details',
+            homeName: widget.home.name,
             body: const Center(child: CircularProgressIndicator()),
           );
         }
@@ -106,263 +110,257 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
   }
 
   Widget _buildBody(BuildContext context, AlertDoc alert) {
-        _maybeLoadImage(alert);
-        final timeStr = formatHomeTime(
-          alert.detectedAtMs,
-          widget.home.timezone,
-          includeDate: true,
-        );
-        final decisionText = alert.decision != null
-            ? (AppConstants.decisionLabels[alert.decision!] ?? alert.decision!)
-            : null;
+    _maybeLoadImage(alert);
+    final timeStr = formatHomeTime(
+      alert.detectedAtMs,
+      widget.home.timezone,
+      includeDate: true,
+    );
+    final decisionText = alert.decision != null
+        ? (AppConstants.decisionLabels[alert.decision!] ?? alert.decision!)
+        : null;
 
-        return Scaffold(
-          appBar: AppBar(title: const Text('Alert Details')),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        alert.title,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        timeStr,
+    return LookoutPageScaffold(
+      title: 'Alert Details',
+      homeName: widget.home.name,
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16 + LookoutPageScaffold.topInset(context),
+          16,
+          16,
+        ),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(alert.title, style: LookoutTheme.pageTitle),
+                  const SizedBox(height: 6),
+                  Text(
+                    timeStr,
+                    style: const TextStyle(
+                      color: LookoutTheme.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (alert.cameraName case final cameraName?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        cameraName,
                         style: const TextStyle(
                           color: LookoutTheme.muted,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (alert.cameraName case final cameraName?)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            cameraName,
-                            style: const TextStyle(
-                              color: LookoutTheme.muted,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      if (alert.contextLine.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(
-                          alert.contextLine,
-                          style: const TextStyle(fontSize: 15, height: 1.4),
-                        ),
-                      ],
-                      if (decisionText != null) ...[
-                        const SizedBox(height: 12),
-                        RouteBadge(
-                          source: alert.decision == 'confirmed_on_device'
-                              ? 'on_device'
-                              : (alert.decision == 'confirmed_in_cloud'
-                                  ? 'in_cloud'
-                                  : 'pose_only'),
-                          labelOverride: decisionText,
-                        ),
-                      ],
-                      if (alert.isEffectivelySentLate) ...[
-                        const SizedBox(height: 8),
-                        const RouteBadge(
-                          source: 'blocked',
-                          labelOverride: 'Sent late: Home Hub was offline',
-                        ),
-                      ],
-                    ],
-                  ),
+                    ),
+                  if (alert.contextLine.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      alert.contextLine,
+                      style: const TextStyle(fontSize: 15, height: 1.4),
+                    ),
+                  ],
+                  if (decisionText != null) ...[
+                    const SizedBox(height: 12),
+                    RouteBadge(
+                      source: alert.decision == 'confirmed_on_device'
+                          ? 'on_device'
+                          : (alert.decision == 'confirmed_in_cloud'
+                                ? 'in_cloud'
+                                : 'pose_only'),
+                      labelOverride: decisionText,
+                    ),
+                  ],
+                  if (alert.isEffectivelySentLate) ...[
+                    const SizedBox(height: 8),
+                    const RouteBadge(
+                      source: 'blocked',
+                      labelOverride: 'Sent late: Home Hub was offline',
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (alert.hasImage && _imageFuture != null)
+            FutureBuilder<Uint8List?>(
+              future: _imageFuture,
+              builder: (context, imgSnap) {
+                if (imgSnap.connectionState == ConnectionState.waiting) {
+                  return const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  );
+                }
+                final bytes = imgSnap.data;
+                if (bytes == null) {
+                  return const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Text(
+                        'Alert photo expired (deleted after 24 h) or unavailable.',
+                        style: TextStyle(color: LookoutTheme.muted),
+                      ),
+                    ),
+                  );
+                }
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.memory(bytes, fit: BoxFit.cover),
+                );
+              },
+            )
+          else
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(14),
+                child: Text(
+                  'No photo attached (alert photos to phones are off or privacy mode was active).',
+                  style: TextStyle(color: LookoutTheme.muted),
                 ),
               ),
-              const SizedBox(height: 14),
-              if (alert.hasImage && _imageFuture != null)
-                FutureBuilder<Uint8List?>(
-                  future: _imageFuture,
-                  builder: (context, imgSnap) {
-                    if (imgSnap.connectionState == ConnectionState.waiting) {
-                      return const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Center(child: CircularProgressIndicator()),
-                        ),
-                      );
-                    }
-                    final bytes = imgSnap.data;
-                    if (bytes == null) {
-                      return const Card(
-                        child: Padding(
-                          padding: EdgeInsets.all(14),
-                          child: Text(
-                            'Alert photo expired (deleted after 24 h) or unavailable.',
-                            style: TextStyle(color: LookoutTheme.muted),
-                          ),
-                        ),
-                      );
-                    }
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Image.memory(bytes, fit: BoxFit.cover),
-                    );
-                  },
-                )
-              else
-                const Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(14),
-                    child: Text(
-                      'No photo attached (alert photos to phones are off or privacy mode was active).',
-                      style: TextStyle(color: LookoutTheme.muted),
-                    ),
+            ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'How it was decided',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
-                ),
-              const SizedBox(height: 14),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'How it was decided',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      if (alert.routeSteps.isEmpty)
-                        const Text(
-                          'Movement detection only (no AI calls required).',
-                          style: TextStyle(color: LookoutTheme.muted),
-                        )
-                      else
-                        ...alert.routeSteps.map(
-                          (step) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                  const SizedBox(height: 10),
+                  if (alert.routeSteps.isEmpty)
+                    const Text(
+                      'Movement detection only (no AI calls required).',
+                      style: TextStyle(color: LookoutTheme.muted),
+                    )
+                  else
+                    ...alert.routeSteps.map(
+                      (step) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
                               children: [
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: [
-                                    RouteBadge(
-                                      source: step.route,
-                                      labelOverride:
-                                          '${step.task.replaceAll("_", " ")} · ${step.route.replaceAll("_", " ")}',
-                                      latencyMs: step.latencyMs,
-                                    ),
-                                    if (step.reason != null)
-                                      ReasonChip(reason: step.reason!),
-                                  ],
+                                RouteBadge(
+                                  source: step.route,
+                                  labelOverride:
+                                      '${step.task.replaceAll("_", " ")} · ${step.route.replaceAll("_", " ")}',
+                                  latencyMs: step.latencyMs,
                                 ),
-                                if (step.result != null &&
-                                    step.result!.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Result: ${step.result}',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: LookoutTheme.muted,
-                                    ),
-                                  ),
-                                ],
+                                if (step.reason != null)
+                                  ReasonChip(reason: step.reason!),
                               ],
                             ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Acknowledgement',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                            if (step.result != null &&
+                                step.result!.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Result: ${step.result}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: LookoutTheme.muted,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      if (alert.isAcknowledged) ...[
-                        Text(
-                          'Handled by ${alert.ackByName ?? "family"}${alert.ackAt != null ? " at ${formatHomeTime(alert.ackAt!.millisecondsSinceEpoch, widget.home.timezone)}" : ""}',
-                          style: const TextStyle(
-                            color: LookoutTheme.ok,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (alert.ackOutcome != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                              'Outcome: ${alert.ackOutcome!.replaceAll("_", " ")}'),
-                        ],
-                        if (alert.ackNote != null &&
-                            alert.ackNote!.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text('Note: ${alert.ackNote}'),
-                        ],
-                        if (alert.alsoSeenBy.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            'Also seen by: ${alert.alsoSeenBy.map((e) => e.name).join(", ")}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: LookoutTheme.muted,
-                            ),
-                          ),
-                        ],
-                      ] else
-                        const Text(
-                          'Not acknowledged yet.',
-                          style: TextStyle(color: LookoutTheme.urgent),
-                        ),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: () => showAckSheet(
-                            context: context,
-                            home: widget.home,
-                            alert: alert,
-                            uid: widget.uid,
-                            displayName: widget.displayName,
-                            repo: widget.repo,
-                            demoController: widget.demoController,
-                          ),
-                          icon: const Icon(Icons.check_circle_outline),
-                          label: Text(
-                            alert.isAcknowledged
-                                ? (alert.ackBy == widget.uid
-                                    ? 'Update Outcome / Note'
-                                    : 'Mark Seen')
-                                : 'Acknowledge Alert',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                    ),
+                ],
               ),
-              const SizedBox(height: 16),
-              const DisclaimerFooter(),
-            ],
+            ),
           ),
-        );
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Acknowledgement',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  if (alert.isAcknowledged) ...[
+                    Text(
+                      'Handled by ${alert.ackByName ?? "family"}${alert.ackAt != null ? " at ${formatHomeTime(alert.ackAt!.millisecondsSinceEpoch, widget.home.timezone)}" : ""}',
+                      style: const TextStyle(
+                        color: LookoutTheme.ok,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (alert.ackOutcome != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Outcome: ${alert.ackOutcome!.replaceAll("_", " ")}',
+                      ),
+                    ],
+                    if (alert.ackNote != null && alert.ackNote!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text('Note: ${alert.ackNote}'),
+                    ],
+                    if (alert.alsoSeenBy.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Also seen by: ${alert.alsoSeenBy.map((e) => e.name).join(", ")}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: LookoutTheme.muted,
+                        ),
+                      ),
+                    ],
+                  ] else
+                    const Text(
+                      'Not acknowledged yet.',
+                      style: TextStyle(color: LookoutTheme.urgent),
+                    ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => showAckSheet(
+                        context: context,
+                        home: widget.home,
+                        alert: alert,
+                        uid: widget.uid,
+                        displayName: widget.displayName,
+                        repo: widget.repo,
+                        demoController: widget.demoController,
+                      ),
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: Text(
+                        alert.isAcknowledged
+                            ? (alert.ackBy == widget.uid
+                                  ? 'Update Outcome / Note'
+                                  : 'Mark Seen')
+                            : 'Acknowledge Alert',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const DisclaimerFooter(),
+        ],
+      ),
+    );
   }
 }
 
@@ -385,17 +383,12 @@ Future<void> showAckSheet({
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     showDragHandle: true,
     builder: (sheetCtx) {
       return StatefulBuilder(
         builder: (ctx, setModalState) {
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              8,
-              20,
-              MediaQuery.of(ctx).viewInsets.bottom + 24,
-            ),
+          return LookoutSheetBody(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -420,7 +413,9 @@ Future<void> showAckSheet({
                     segments: const [
                       ButtonSegment(value: 'real', label: Text('Real')),
                       ButtonSegment(
-                          value: 'false_alarm', label: Text('False alarm')),
+                        value: 'false_alarm',
+                        label: Text('False alarm'),
+                      ),
                       ButtonSegment(value: 'other', label: Text('Other')),
                     ],
                     selected: {selectedOutcome},
@@ -486,30 +481,30 @@ Future<void> showAckSheet({
                                           : noteCtrl.text,
                                     )
                                   : await repo
-                                      .acknowledgeAlert(
-                                        homeId: home.id,
-                                        alertId: alert.id,
-                                        uid: uid,
-                                        displayName: displayName,
-                                        outcome: alreadyHandledByOther
-                                            ? null
-                                            : selectedOutcome,
-                                        note: alreadyHandledByOther
-                                            ? null
-                                            : noteCtrl.text,
-                                      )
-                                      .timeout(const Duration(seconds: 12));
+                                        .acknowledgeAlert(
+                                          homeId: home.id,
+                                          alertId: alert.id,
+                                          uid: uid,
+                                          displayName: displayName,
+                                          outcome: alreadyHandledByOther
+                                              ? null
+                                              : selectedOutcome,
+                                          note: alreadyHandledByOther
+                                              ? null
+                                              : noteCtrl.text,
+                                        )
+                                        .timeout(const Duration(seconds: 12));
                               if (!ctx.mounted) return;
                               Navigator.of(ctx).pop();
                               final msg = res.wasFirstAck
                                   ? 'Alert acknowledged.'
                                   : (res.updatedOwnOutcome
-                                      ? 'Outcome updated.'
-                                      : 'Already handled by ${res.alreadyHandledBy ?? "family"}. Marked seen.');
+                                        ? 'Outcome updated.'
+                                        : 'Already handled by ${res.alreadyHandledBy ?? "family"}. Marked seen.');
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(msg)),
-                                );
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).showSnackBar(SnackBar(content: Text(msg)));
                               }
                             } catch (e) {
                               if (!ctx.mounted) return;
@@ -523,9 +518,11 @@ Future<void> showAckSheet({
                               });
                             }
                           },
-                    child: Text(busy
-                        ? 'Saving...'
-                        : (alreadyHandledByOther ? 'Mark as Seen' : 'Save')),
+                    child: Text(
+                      busy
+                          ? 'Saving...'
+                          : (alreadyHandledByOther ? 'Mark as Seen' : 'Save'),
+                    ),
                   ),
                 ),
               ],

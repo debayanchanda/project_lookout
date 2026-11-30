@@ -314,15 +314,15 @@ export function ContactsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7 sm:space-y-8">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#171C26]">
+          <h1 className="page-title text-[#171C26]">
             Alert contacts
           </h1>
-          <p className="mt-0.5 text-sm text-[#525D70]">
-            Main contacts hear immediately; backup contacts are reached if nobody acknowledges within 5 minutes.
+          <p className="page-intro text-[#525D70]">
+            Main contacts are alerted first. Backup contacts are notified after 5 minutes without an acknowledgement.
           </p>
         </div>
 
@@ -330,7 +330,7 @@ export function ContactsPage() {
           <button
             type="button"
             onClick={openAddSheet}
-            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 shrink-0 rounded-full bg-[#0F766E] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59]"
           >
             <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Add contact</span>
@@ -532,7 +532,7 @@ export function ContactsPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold tracking-tight text-[#171C26]">
+                <h2 className="section-title text-[#171C26]">
                   {form.id ? 'Edit contact' : 'Add contact'}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#525D70]">
@@ -738,7 +738,7 @@ export function ContactsPage() {
                 <button
                   type="submit"
                   disabled={saving || !form.name.trim()}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-50"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{saving ? 'Saving…' : 'Save contact'}</span>

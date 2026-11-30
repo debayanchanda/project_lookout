@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../../services/pairing_service.dart';
 import '../theme.dart';
-import '../widgets/lookout_mark.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/shared_widgets.dart';
 
 class JoinHomeScreen extends StatefulWidget {
@@ -64,31 +64,26 @@ class _JoinHomeScreenState extends State<JoinHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          children: [
-            LookoutMark(size: 24),
-            SizedBox(width: 8),
-            Flexible(
-              child: Text('Join a Home', overflow: TextOverflow.ellipsis),
-            ),
-          ],
+    return LookoutPageScaffold(
+      title: 'Join a Home',
+      actions: [
+        TextButton(
+          onPressed: _busy
+              ? null
+              : () async {
+                  await widget.authService.signOut();
+                  if (context.mounted) Navigator.of(context).pop();
+                },
+          child: const Text('Sign out'),
         ),
-        actions: [
-          TextButton(
-            onPressed: _busy
-                ? null
-                : () async {
-                    await widget.authService.signOut();
-                    if (context.mounted) Navigator.of(context).pop();
-                  },
-            child: const Text('Sign out'),
-          ),
-        ],
-      ),
+      ],
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20 + LookoutPageScaffold.topInset(context),
+          20,
+          20,
+        ),
         children: [
           Card(
             child: Padding(
@@ -102,7 +97,7 @@ class _JoinHomeScreenState extends State<JoinHomeScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'In the Lookout web portal, open Settings → Devices → Add device to generate a 15-minute pairing code.',
+                    'On the web portal, go to Settings → Devices → Add device. Codes expire in 15 minutes.',
                     style: TextStyle(color: LookoutTheme.muted, height: 1.4),
                   ),
                   const SizedBox(height: 16),
@@ -116,6 +111,7 @@ class _JoinHomeScreenState extends State<JoinHomeScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                     decoration: const InputDecoration(
+                      labelText: '6-digit code',
                       hintText: '123456',
                       counterText: '',
                     ),

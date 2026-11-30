@@ -302,7 +302,7 @@ export function AlertDetail() {
   const ackTimeLabel = ackTimeMs ? formatHomeTime(ackTimeMs, tz) : detectedHomeTime;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7 sm:space-y-8">
       <div>
         <Link
           to={`/home/${routeHomeId}`}
@@ -350,7 +350,7 @@ export function AlertDetail() {
           </time>
         </div>
 
-        <h1 className="mt-3 text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+        <h1 className="mt-3 page-title text-[#171C26]">
           {alert.title}
         </h1>
         <p className="mt-1.5 text-sm leading-relaxed text-[#525D70]">
@@ -442,13 +442,13 @@ export function AlertDetail() {
         </div>
       </section>
 
-      <section className="rounded-2xl bg-[#e5eee7] p-5"><h2 className="text-lg font-semibold">What happens next?</h2><p className="mt-2 text-sm text-slate-600">Check on the person directly, acknowledge who is responding, then record the outcome. Acknowledgement stops repeat escalation; it does not confirm recovery.</p><Link to={"/home/"+routeHomeId+"/timeline?focusAsk=1"} className="mt-4 inline-flex rounded-lg bg-[#302544] px-4 py-3 text-sm font-semibold text-white">Continue to timeline &amp; Ask →</Link><p className="mt-4 text-sm">Latest hub status: {hubOffline ? "Offline — current condition unknown" : hubStatus?.state ?? "Not available"}</p><p className="mt-2 text-xs text-slate-500">The snapshot below is from the incident. Remote video replay and live camera viewing are not available in this portal.</p></section>
+      <section className="rounded-2xl bg-[#e5eee7] p-5"><h2 className="text-lg font-semibold">What happens next?</h2><p className="mt-2 text-sm text-slate-600">Check on the person directly. Acknowledge to let family know who is responding and stop repeat alerts. Recovery still needs to be confirmed.</p><Link to={"/home/"+routeHomeId+"/timeline?focusAsk=1"} className="mt-4 inline-flex rounded-full bg-[#302544] px-4 py-3 text-sm font-semibold text-white">Open timeline &amp; Ask →</Link><p className="mt-4 text-sm">Latest hub status: {hubOffline ? "Offline — current condition unknown" : hubStatus?.state ?? "Not available"}</p><p className="mt-2 text-xs text-slate-500">The snapshot below is from the incident. Remote video replay and live camera viewing are not available in this portal.</p></section>
       {/* Alert Snapshot Image Section */}
       <section
         aria-label="Alert photo"
         className="rounded-2xl border border-[#E5E1D8] bg-white p-5 shadow-xs"
       >
-        <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+        <h2 className="section-title text-[#171C26]">
           Alert snapshot
         </h2>
         <div className="mt-3">
@@ -488,7 +488,7 @@ export function AlertDetail() {
 
       {/* How it was decided */}
       <section aria-label="How it was decided" className="space-y-2.5">
-        <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+        <h2 className="section-title text-[#171C26]">
           How it was decided
         </h2>
         <BehindTheScenesTrace
@@ -500,7 +500,7 @@ export function AlertDetail() {
 
       {/* Escalation history */}
       <section aria-label="Escalation history" className="space-y-3">
-        <h2 className="text-base font-semibold tracking-tight text-[#171C26]">
+        <h2 className="section-title text-[#171C26]">
           Escalation history
         </h2>
 

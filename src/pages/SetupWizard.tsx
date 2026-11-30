@@ -192,7 +192,7 @@ export function SetupWizard() {
   const progressPct = (step / 4) * 100;
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4] text-[#171C26] px-4 py-6 sm:px-6 sm:py-10">
+    <div className="min-h-dvh bg-[#F8F7F4] text-[#171C26] px-4 py-6 sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-2xl">
         {/* Top nav */}
         <div className="flex items-center justify-between gap-3">
@@ -270,12 +270,12 @@ export function SetupWizard() {
         </div>
 
         {/* Step card */}
-        <main className="mt-5 rounded-3xl border border-[#E5E1D8] bg-white p-6 shadow-xs sm:p-8">
+        <main className="mt-5 rounded-2xl border border-[#E5E1D8] bg-white p-5 sm:p-8">
           {/* Step 1: Home details */}
           {step === 1 && (
             <div className="space-y-5">
               <div>
-                <h1 className="text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+                <h1 className="page-title text-[#171C26]">
                   Name this home
                 </h1>
                 <p className="mt-1 text-sm text-[#525D70]">
@@ -335,7 +335,7 @@ export function SetupWizard() {
           {step === 2 && (
             <div className="space-y-5">
               <div>
-                <h1 className="text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+                <h1 className="page-title text-[#171C26]">
                   Consent &amp; safety promise
                 </h1>
                 <p className="mt-1 text-sm text-[#525D70]">
@@ -383,7 +383,7 @@ export function SetupWizard() {
           {step === 3 && (
             <div className="space-y-5">
               <div>
-                <h1 className="text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+                <h1 className="page-title text-[#171C26]">
                   Privacy choices
                 </h1>
                 <p className="mt-1 text-sm text-[#525D70]">
@@ -476,7 +476,7 @@ export function SetupWizard() {
           {step === 4 && (
             <div className="space-y-5">
               <div>
-                <h1 className="text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+                <h1 className="page-title text-[#171C26]">
                   Connect the home computer
                 </h1>
                 <p className="mt-1 text-sm text-[#525D70]">
@@ -567,7 +567,7 @@ export function SetupWizard() {
                 type="button"
                 disabled={!canGoNext}
                 onClick={handleNext}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span>{step === 3 ? 'Create home & get code' : 'Next'}</span>
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -577,7 +577,7 @@ export function SetupWizard() {
                 type="button"
                 disabled={creating || !createdHomeId}
                 onClick={() => navigate(`/home/${createdHomeId ?? 'demo'}`)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#0F766E] px-6 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-50"
               >
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Go to dashboard</span>

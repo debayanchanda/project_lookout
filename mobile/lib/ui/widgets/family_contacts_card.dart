@@ -150,15 +150,10 @@ class _FamilyContactsCardState extends State<FamilyContactsCard> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (modalCtx, setModal) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            6,
-            20,
-            MediaQuery.of(modalCtx).viewInsets.bottom + 24,
-          ),
+        builder: (modalCtx, setModal) => LookoutSheetBody(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

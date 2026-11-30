@@ -33,6 +33,23 @@ class LookoutTheme {
     BoxShadow(color: Color(0x1A141716), blurRadius: 28, offset: Offset(0, 10)),
   ];
 
+  static const touchTarget = 44.0;
+
+  static const sectionTitle = TextStyle(
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.25,
+    color: ink,
+  );
+
+  static const pageTitle = TextStyle(
+    fontSize: 28,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.7,
+    height: 1.15,
+    color: ink,
+  );
+
   static ThemeData build() {
     final scheme = ColorScheme.fromSeed(
       seedColor: primary,
@@ -44,6 +61,31 @@ class LookoutTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: surfaceBg,
       splashFactory: InkSparkle.splashFactory,
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(touchTarget, touchTarget),
+          shape: const StadiumBorder(),
+        ),
+      ),
+      iconButtonTheme: const IconButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: WidgetStatePropertyAll(Size(touchTarget, touchTarget)),
+        ),
+      ),
+      segmentedButtonTheme: const SegmentedButtonThemeData(
+        style: ButtonStyle(
+          minimumSize: WidgetStatePropertyAll(Size(0, touchTarget)),
+          shape: WidgetStatePropertyAll(StadiumBorder()),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: surfaceBg,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        clipBehavior: Clip.antiAlias,
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: surfaceBg,
         foregroundColor: ink,
@@ -52,8 +94,8 @@ class LookoutTheme {
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: ink,
-          fontSize: 22,
-          fontWeight: FontWeight.w800,
+          fontSize: 20,
+          fontWeight: FontWeight.w700,
           letterSpacing: -0.5,
         ),
       ),
@@ -72,9 +114,7 @@ class LookoutTheme {
           backgroundColor: primary,
           foregroundColor: Colors.white,
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          shape: const StadiumBorder(),
           textStyle: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,
@@ -88,9 +128,7 @@ class LookoutTheme {
           foregroundColor: ink,
           backgroundColor: cardBg,
           side: const BorderSide(color: border),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          shape: const StadiumBorder(),
           textStyle: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w600,

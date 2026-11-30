@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
 import '../theme.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/lookout_mark.dart';
 import '../widgets/shared_widgets.dart';
 
@@ -42,38 +43,27 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Connect Real Home')),
+    return LookoutPageScaffold(
+      title: 'Connect Real Home',
       body: SafeArea(
+        top: !LookoutPageScaffold.usesGlass(context),
         child: ListView(
-          padding: const EdgeInsets.all(24),
+          padding: EdgeInsets.fromLTRB(
+            24,
+            24 + LookoutPageScaffold.topInset(context),
+            24,
+            24,
+          ),
           children: [
             const Align(
               alignment: Alignment.centerLeft,
-              child: LookoutMark(size: 56),
+              child: LookoutMark(size: 44),
             ),
-            const SizedBox(height: 20),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Image.asset(
-                'assets/brand/lookout-wordmark.png',
-                width: 130,
-                height: 27,
-                semanticLabel: 'Lookout',
-              ),
-            ),
+            const SizedBox(height: 16),
+            const Text('Connect your home', style: LookoutTheme.pageTitle),
             const SizedBox(height: 8),
             const Text(
-              "Know she's okay, without watching her.",
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: LookoutTheme.ink,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Receive safety alerts, acknowledge them with family, and ask plain-English questions about the day — answered on-device first.',
+              'Get safety alerts and check in with family.',
               style: TextStyle(
                 fontSize: 15,
                 color: LookoutTheme.muted,
@@ -121,7 +111,7 @@ class _SignInScreenState extends State<SignInScreen> {
               child: OutlinedButton.icon(
                 onPressed: widget.onOpenRulesPreview,
                 icon: const Icon(Icons.tune_rounded),
-                label: const Text('Try Plain-English Alert Rules'),
+                label: const Text('Preview safety rules'),
               ),
             ),
             const SizedBox(height: 10),
@@ -130,7 +120,7 @@ class _SignInScreenState extends State<SignInScreen> {
               child: OutlinedButton.icon(
                 onPressed: widget.onOpenSmokeTest,
                 icon: const Icon(Icons.memory_rounded),
-                label: const Text('Run On-Device AI Smoke Test'),
+                label: const Text('Run AI diagnostics'),
               ),
             ),
             const SizedBox(height: 24),

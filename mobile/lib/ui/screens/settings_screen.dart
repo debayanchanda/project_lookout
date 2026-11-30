@@ -13,10 +13,11 @@ import '../../services/push_service.dart';
 import '../theme.dart';
 import '../widgets/family_contacts_card.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/shared_widgets.dart';
 
 /// Pushed Settings screen opened from the AppBar gear button:
-/// Account / Connect Home, Family & Escalation Chain, "How Lookout Uses AI"
+/// Account / Connect Home, Family & Escalation Chain, "AI activity"
 /// live transparency telemetry, and Developer Smoke Test.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -82,10 +83,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return GlassScaffold(
       background: const LookoutGlassBackground(),
       statusBarStyle: GlassStatusBarStyle.auto,
-      appBar: GlassAppBar(
-        title: const Text('Settings'),
+      topEdgeFade: true,
+      topEdgeFadeExtent: 12,
+      appBar: LookoutGlassAppBar(
+        title: LookoutTitlePill(title: widget.home.name, subtitle: 'Settings'),
         leading: GlassIconButton(
-          size: 38,
+          size: LookoutTheme.touchTarget,
           semanticLabel: 'Back',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const Icon(Icons.arrow_back_ios_new_rounded),
@@ -245,12 +248,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           color: LookoutTheme.primary,
                         ),
                         SizedBox(width: 8),
-                        Text(
-                          'Push Notifications (This Phone)',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: LookoutTheme.ink,
+                        Flexible(
+                          child: Text(
+                            'Phone notifications',
+                            style: LookoutTheme.sectionTitle,
                           ),
                         ),
                       ],
@@ -344,7 +345,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
             const SizedBox(height: 14),
 
-            // "How Lookout Uses AI" Live Transparency Card
+            // "AI activity" Live Transparency Card
             ListenableBuilder(
               listenable: widget.telemetry,
               builder: (context, _) {
@@ -375,7 +376,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'How Lookout Uses AI',
+                                  'AI activity',
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w800,
@@ -493,7 +494,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Developer & Diagnostics',
+                    'Diagnostics',
                     style: TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.w800,
@@ -508,7 +509,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         minimumSize: const Size(0, 44),
                       ),
                       icon: const Icon(Icons.science_outlined, size: 18),
-                      label: const Text('Open Hybrid AI Smoke Test'),
+                      label: const Text('Run AI diagnostics'),
                     ),
                   ),
                 ],

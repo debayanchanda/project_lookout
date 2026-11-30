@@ -81,7 +81,7 @@ export function GuidedTour(props:GuidedTourProps) {
   },[index,step,playing,props.ready]);
   const problem=failure||props.error;
   return <>
-    <header data-guide-control className="sticky top-0 z-[90] border-b border-[#E5E1D8] bg-white shadow-sm">
+    <header data-guide-control className="sticky top-0 z-[90] border-b border-[#E5E1D8] bg-white floating-chrome">
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 py-3">
         <Link to="/" className="flex items-center gap-2 font-bold text-slate-900">
           <LookoutMark size={24} />
@@ -97,7 +97,7 @@ export function GuidedTour(props:GuidedTourProps) {
                 setPlaying(!playing);
               }}
               disabled={!!problem}
-              className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold disabled:opacity-40 ${
+              className={`flex min-h-11 items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-semibold disabled:opacity-40 ${
                 playing
                   ? 'border-stone-300 text-slate-900 hover:bg-stone-50'
                   : 'border-teal-700 bg-teal-700 text-white hover:bg-teal-800'
@@ -107,16 +107,16 @@ export function GuidedTour(props:GuidedTourProps) {
               <span>{playing ? 'Pause' : 'Play demo'}</span>
             </button>
           )}
-          <button data-guide-control onClick={props.onRestart} className="flex items-center gap-2 px-3 py-2 text-sm font-semibold"><RotateCcw size={16}/><span className="hidden sm:inline">Restart</span></button>
-          <button data-guide-control onClick={props.onTakeControl} className="flex items-center gap-2 rounded-lg bg-teal-800 px-4 py-2.5 text-sm font-semibold text-white">Try it yourself<ArrowRight size={16}/></button>
+          <button data-guide-control onClick={props.onRestart} aria-label="Restart" className="flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full px-3 py-2 text-sm font-semibold"><RotateCcw size={16}/><span className="hidden sm:inline">Restart</span></button>
+          <button data-guide-control onClick={props.onTakeControl} className={`flex min-h-11 items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold ${complete ? "border-teal-800 bg-teal-800 text-white" : "border-stone-300 text-slate-900 hover:bg-stone-50"}`}>Try it yourself<ArrowRight size={16}/></button>
         </div>
       </div>
     </header>
     {playing && props.ready && cursor && !complete && !problem && <div aria-hidden="true" className="guide-pointer pointer-events-none fixed z-[85]" style={{left:cursor.x,top:cursor.y}}><MousePointer2 className="h-7 w-7 fill-white text-slate-950 drop-shadow-lg"/><span className="guide-click"/></div>}
-    <aside aria-label="Walkthrough narration" className="fixed inset-x-3 bottom-3 z-[90] mx-auto max-w-3xl rounded-xl border border-teal-800 bg-[#123d36] px-5 py-4 text-white shadow-2xl sm:inset-x-6">
-      <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-wider text-teal-200"><span>{complete?'You’re ready to take over':!props.ready?'Preparing the actual app':('Step '+(index+1)+' / '+TOUR_STEPS.length)}</span><span>Live walkthrough · local only</span></div>
+    <aside aria-label="Walkthrough narration" className="fixed inset-x-3 bottom-[max(.75rem,env(safe-area-inset-bottom))] z-[90] mx-auto max-w-3xl rounded-2xl border border-teal-800 bg-[#123d36] px-5 py-4 text-white shadow-lg sm:inset-x-6">
+      <div className="flex items-center justify-between gap-3 text-[11px] font-semibold uppercase tracking-wider text-teal-200"><span>{complete?'You’re ready to take over':!props.ready?'Preparing the demo':('Step '+(index+1)+' / '+TOUR_STEPS.length)}</span></div>
       <h1 className="mt-1.5 text-base font-semibold" aria-live="polite">{problem?'This run needs attention':complete?'Continue on this same screen':!props.ready?'Loading camera and vision model…':step.title}</h1>
-      <p className="mt-1 text-sm leading-relaxed text-teal-50">{problem || (complete?'Your area, incident, acknowledgement, and answers are still here. Choose Try it yourself to use the controls.':!playing?(index===0?'Press Play demo. The cursor will use the real controls while you watch.':'Paused. '+step.text):step.text)}</p>
+      <p className="mt-1 text-sm leading-relaxed text-teal-50">{problem || (complete?'Choose Try it yourself to take over the controls.':!playing?(index===0?'Press Play demo to start the walkthrough.':'Paused. '+step.text):step.text)}</p>
     </aside>
   </>;
 }

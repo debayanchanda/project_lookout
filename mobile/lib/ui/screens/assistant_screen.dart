@@ -113,14 +113,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
       const _AskMessage(
         isUser: false,
         text:
-            "Ask me anything about today's activity notes — like meals, rest, or gaps when nobody was seen. I answer on this phone first using text notes only.",
+            "Ask about meals, rest, or gaps in today's activity. Lookout uses text notes and tries this phone first.",
       ),
     );
     _ruleMessages.add(
       _RuleChatMessage(
         isUser: false,
         text:
-            "Tell me in plain English what Lookout should watch for.\n\nAvailable zones: ${_zones.join(', ')}. For privacy, rules trigger on movement, zones, time windows, or visible objects — never personal identity, audio, or medication.",
+            "Describe what Lookout should watch for. Rules can use movement, time, zones, or visible objects.\n\nZones: ${_zones.join(', ')}.",
       ),
     );
   }
@@ -315,16 +315,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
     return Column(
       children: [
-        // Top Segmented Switcher + Offline proof chip
+        // Choose a mode before composing.
         Padding(
           padding: EdgeInsets.fromLTRB(16, 4 + topPad, 16, 8),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
+              SizedBox(
+                width: double.infinity,
                 child: SegmentedButton<AssistantMode>(
                   showSelectedIcon: false,
                   style: ButtonStyle(
-                    visualDensity: VisualDensity.compact,
+                    minimumSize: const WidgetStatePropertyAll(
+                      Size(0, LookoutTheme.touchTarget),
+                    ),
                     backgroundColor: WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.selected)) {
                         return LookoutTheme.primaryDark;
@@ -342,10 +346,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     ),
                   ),
                   segments: const [
-                    ButtonSegment(
-                      value: AssistantMode.ask,
-                      label: Text('Ask about today'),
-                    ),
+                    ButtonSegment(value: AssistantMode.ask, label: Text('Ask')),
                     ButtonSegment(
                       value: AssistantMode.rule,
                       label: Text('Create a rule'),
@@ -357,13 +358,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   },
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(height: 4),
               FilterChip(
                 label: const Text('Offline'),
                 avatar: const Icon(Icons.memory_rounded, size: 14),
                 selected: _proofModeOnDevice,
                 onSelected: (v) => setState(() => _proofModeOnDevice = v),
-                visualDensity: VisualDensity.compact,
               ),
             ],
           ),
@@ -388,9 +388,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   textInputAction: TextInputAction.send,
                   onSubmitted: _handleSend,
                   decoration: InputDecoration(
-                    hintText: isAsk
-                        ? 'Ask about her day (e.g. When did she eat?)'
-                        : 'Describe a rule (e.g. Doorway 10pm–6am)',
+                    hintText: isAsk ? 'Ask about the day' : 'Describe a rule',
                     filled: false,
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
@@ -407,7 +405,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 onPressed: _busy ? null : () => _handleSend(_inputCtrl.text),
                 style: FilledButton.styleFrom(
                   shape: const CircleBorder(),
-                  minimumSize: const Size(42, 42),
+                  minimumSize: const Size(44, 44),
                   padding: EdgeInsets.zero,
                   backgroundColor: LookoutTheme.primaryDark,
                 ),
@@ -420,7 +418,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           color: Colors.white,
                         ),
                       )
-                    : const Icon(Icons.arrow_upward_rounded, size: 19),
+                    : const Icon(
+                        Icons.arrow_upward_rounded,
+                        size: 19,
+                        semanticLabel: 'Send',
+                      ),
               ),
             ],
           ),

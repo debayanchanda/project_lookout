@@ -175,26 +175,15 @@ class _AlertsScreenState extends State<AlertsScreen> {
 
         const SizedBox(height: 20),
 
-        // Unified Feed Header
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            const Text(
-              "Today's Activity & Alerts",
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
-                color: LookoutTheme.ink,
-              ),
-            ),
-            const Spacer(),
+            const Text('Activity & alerts', style: LookoutTheme.sectionTitle),
             Text(
               '${widget.alerts.length} alerts · ${widget.notes.length} notes',
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: LookoutTheme.muted,
-              ),
+              style: const TextStyle(fontSize: 12.5, color: LookoutTheme.muted),
             ),
           ],
         ),
@@ -204,8 +193,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
           const EmptyStateCard(
             icon: Icons.verified_user_outlined,
             title: 'All quiet today',
-            subtitle:
-                'Safety alerts and text-only activity notes from your Home Hub will stream here.',
+            subtitle: 'Alerts and activity from your home will appear here.',
           )
         else
           for (var i = 0; i < feedItems.length; i++) ...[
@@ -279,7 +267,7 @@ class _SampleHomeBanner extends StatelessWidget {
           const SizedBox(width: 10),
           const Expanded(
             child: Text(
-              'Sample home · Running real on-device AI',
+              'Sample home',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -291,7 +279,7 @@ class _SampleHomeBanner extends StatelessWidget {
             onPressed: onConnect,
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: const Size(0, 34),
+              minimumSize: const Size(0, 44),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             child: const Text(
@@ -339,7 +327,11 @@ class _UrgentHeroCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -371,7 +363,6 @@ class _UrgentHeroCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Spacer(),
               Text(
                 timeStr,
                 style: TextStyle(
@@ -423,21 +414,20 @@ class _UrgentHeroCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-          Row(
+          OverflowBar(
+            spacing: 10,
+            overflowSpacing: 8,
             children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: onAcknowledge,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: const Color(0xFF991B1B),
-                    minimumSize: const Size(0, 46),
-                  ),
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: const Text('Acknowledge'),
+              FilledButton.icon(
+                onPressed: onAcknowledge,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: const Color(0xFF991B1B),
+                  minimumSize: const Size(0, 46),
                 ),
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: const Text('Acknowledge'),
               ),
-              const SizedBox(width: 10),
               OutlinedButton(
                 onPressed: onInspectTrace,
                 style: OutlinedButton.styleFrom(
@@ -506,16 +496,18 @@ class _HomePulseHero extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                privacyOn
-                    ? 'Privacy mode active · Safety still on'
-                    : (online
-                          ? 'Home Hub monitoring privately'
-                          : 'Home Hub offline'),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.88),
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+              Expanded(
+                child: Text(
+                  privacyOn
+                      ? 'Privacy mode active · Safety still on'
+                      : (online
+                            ? 'Home Hub monitoring privately'
+                            : 'Home Hub offline'),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.88),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
@@ -524,7 +516,9 @@ class _HomePulseHero extends StatelessWidget {
           Text(
             latestNote != null
                 ? 'Last seen in $lastSeenZone · $lastSeenTime'
-                : 'Monitoring ${home.name}',
+                : (online
+                      ? 'Monitoring ${home.name}'
+                      : 'No activity available'),
             style: const TextStyle(
               color: Colors.white,
               fontSize: 21,
@@ -573,7 +567,7 @@ class _HomePulseHero extends StatelessWidget {
                   minimumSize: const Size(0, 44),
                 ),
                 icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                label: const Text('Ask Lookout about today'),
+                label: const Text('Ask about today'),
               ),
             ),
           ],
@@ -611,95 +605,35 @@ class _InlineDailyBriefCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowSpacing: 8,
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: LookoutTheme.primary.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.summarize_rounded,
-                  size: 18,
-                  color: LookoutTheme.primary,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "Today's Brief",
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      summary == null
-                          ? '1-tap calm caregiver summary · On-device AI'
-                          : '$notesCount notes · $alertsCount alerts',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: LookoutTheme.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (summary == null && !loading)
+              const Text('Daily brief', style: LookoutTheme.sectionTitle),
+              if (summary == null || loading)
                 FilledButton(
-                  onPressed: onGenerate,
+                  onPressed: loading ? null : onGenerate,
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 38),
+                    minimumSize: const Size(0, LookoutTheme.touchTarget),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                   ),
-                  child: const Text('Summarise'),
+                  child: Text(loading ? 'Summarising…' : 'Summarise'),
                 )
-              else if (!loading)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    FilterChip(
-                      label: const Text('Offline'),
-                      selected: proofMode,
-                      onSelected: onToggleProof,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    IconButton(
-                      tooltip: 'Refresh brief',
-                      onPressed: onGenerate,
-                      icon: const Icon(Icons.refresh_rounded, size: 19),
-                    ),
-                  ],
+              else
+                IconButton(
+                  tooltip: 'Refresh brief',
+                  onPressed: onGenerate,
+                  icon: const Icon(Icons.refresh_rounded, size: 19),
                 ),
             ],
           ),
-          if (loading) ...[
-            const SizedBox(height: 14),
-            const Row(
-              children: [
-                SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                SizedBox(width: 10),
-                Text(
-                  'Writing calm daily summary on this phone...',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: LookoutTheme.muted,
-                  ),
-                ),
-              ],
+          if (summary != null && !loading) ...[
+            const SizedBox(height: 4),
+            Text(
+              '$notesCount notes · $alertsCount alerts',
+              style: const TextStyle(fontSize: 12, color: LookoutTheme.muted),
             ),
-          ] else if (summary != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Text(
               summary!.summaryText,
               style: const TextStyle(
@@ -713,6 +647,11 @@ class _InlineDailyBriefCard extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
+                FilterChip(
+                  label: const Text('Offline'),
+                  selected: proofMode,
+                  onSelected: onToggleProof,
+                ),
                 RouteBadge(
                   source: summary!.source,
                   labelOverride: summary!.sourceLabel,
@@ -889,7 +828,7 @@ class _AlertFeedCard extends StatelessWidget {
                   child: FilledButton.icon(
                     onPressed: onQuickAck,
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 42),
+                      minimumSize: const Size(0, LookoutTheme.touchTarget),
                     ),
                     icon: const Icon(Icons.check_circle_outline, size: 17),
                     label: const Text('Acknowledge'),
@@ -899,7 +838,7 @@ class _AlertFeedCard extends StatelessWidget {
                 OutlinedButton(
                   onPressed: onTap,
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 42),
+                    minimumSize: const Size(0, LookoutTheme.touchTarget),
                   ),
                   child: const Text('AI Trace'),
                 ),

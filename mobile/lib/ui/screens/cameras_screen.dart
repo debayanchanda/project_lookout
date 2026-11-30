@@ -8,6 +8,7 @@ import '../../models/home_camera.dart';
 import '../../services/go2rtc_session.dart';
 import '../../services/remote_camera_view.dart';
 import '../theme.dart';
+import '../widgets/lookout_header.dart';
 
 class CamerasScreen extends StatefulWidget {
   const CamerasScreen({
@@ -110,9 +111,11 @@ class _CamerasScreenState extends State<CamerasScreen> {
   @override
   Widget build(BuildContext context) {
     final home = _home;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Cameras')),
+    return LookoutPageScaffold(
+      title: 'Cameras',
+      homeName: home?.name,
       body: SafeArea(
+        top: !LookoutPageScaffold.usesGlass(context),
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : home == null
@@ -164,7 +167,12 @@ class _CamerasScreenState extends State<CamerasScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                8 + LookoutPageScaffold.topInset(context),
+                16,
+                24,
+              ),
               itemCount: cameras.length + 1,
               itemBuilder: (context, index) {
                 if (index == 0) {
@@ -173,7 +181,12 @@ class _CamerasScreenState extends State<CamerasScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (chooseConnection)
+                        if (chooseConnection) ...[
+                          const Text(
+                            'Choose a connection',
+                            style: LookoutTheme.sectionTitle,
+                          ),
+                          const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
@@ -194,8 +207,8 @@ class _CamerasScreenState extends State<CamerasScreen> {
                                   label: const Text('Watch remotely'),
                                 ),
                             ],
-                          )
-                        else ...[
+                          ),
+                        ] else ...[
                           _CameraPlayer(
                             key: ValueKey((
                               selected.id,

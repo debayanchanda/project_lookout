@@ -1334,18 +1334,17 @@ export function HubPage() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
+        <main className="mx-auto max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-10">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#171C26] sm:text-3xl">
-              Home Hub setup checklist
+            <h1 className="page-title text-[#171C26]">
+              Set up Home Hub
             </h1>
             <p className="mt-1.5 text-sm text-[#525D70]">
-              Connect your camera, prepare on-device AI if available, and review room zones
-              before starting continuous monitoring.
+              Connect your camera and review the room zones before starting monitoring.
             </p>
           </div>
 
-          <div className="divide-y divide-[#E5E1D8] rounded-3xl border border-[#E5E1D8] bg-white shadow-xs">
+          <div className="divide-y divide-[#E5E1D8] rounded-2xl border border-[#E5E1D8] bg-white">
             {/* 1. Camera source */}
             <div className="space-y-3 p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1421,7 +1420,7 @@ export function HubPage() {
                           type="button"
                           disabled={webrtcTesting || !webrtcUrl.trim()}
                           onClick={() => void handleTestWebRtc()}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0D5F59] disabled:opacity-50"
+                          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0D5F59] disabled:opacity-50"
                         >
                           {webrtcTesting ? (
                             <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />

@@ -605,13 +605,13 @@ export function SmokePage() {
   return (
     <div className="min-h-screen bg-canvas px-4 py-8 text-ink sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl space-y-6">
-        <header className="rounded-2xl border border-border-warm bg-surface p-6 shadow-sm">
+        <header className="rounded-2xl border border-border-warm bg-surface p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span className="inline-flex items-center rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">
                 Dev Diagnostics · /dev/smoke
               </span>
-              <h1 className="mt-2 text-2xl font-bold tracking-tight text-ink">
+              <h1 className="mt-2 page-title text-ink">
                 Lookout Hybrid AI &amp; Media Smoke Tests
               </h1>
               <p className="mt-1 text-sm text-ink-muted">
@@ -640,10 +640,10 @@ export function SmokePage() {
         </header>
 
         {/* (f) On-device availability + Prepare on-device AI */}
-        <section className="rounded-2xl border border-border-warm bg-surface p-5 shadow-sm">
+        <section className="rounded-2xl border border-border-warm bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-ink">
+              <h2 className="section-title text-ink">
                 (f) On-Device AI Availability &amp; Model Preparation
               </h2>
               <p className="text-sm text-ink-muted">
@@ -689,10 +689,10 @@ export function SmokePage() {
         </section>
 
         {/* (a) ONLY_ON_DEVICE text */}
-        <section className="rounded-2xl border border-border-warm bg-surface p-5 shadow-sm">
+        <section className="rounded-2xl border border-border-warm bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-ink">
+              <h2 className="section-title text-ink">
                 (a) ONLY_ON_DEVICE Text (&ldquo;Say OK&rdquo;)
               </h2>
               <p className="text-sm text-ink-muted">
@@ -712,10 +712,10 @@ export function SmokePage() {
         </section>
 
         {/* (b) On-device JPEG + fallCheck schema */}
-        <section className="rounded-2xl border border-border-warm bg-surface p-5 shadow-sm">
+        <section className="rounded-2xl border border-border-warm bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-ink">
+              <h2 className="section-title text-ink">
                 (b) ONLY_ON_DEVICE JPEG + fallCheck Structured Schema
               </h2>
               <p className="text-sm text-ink-muted">
@@ -735,10 +735,10 @@ export function SmokePage() {
         </section>
 
         {/* (c) ONLY_IN_CLOUD JPEG + fallCheck schema */}
-        <section className="rounded-2xl border border-border-warm bg-surface p-5 shadow-sm">
+        <section className="rounded-2xl border border-border-warm bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-ink">
+              <h2 className="section-title text-ink">
                 (c) ONLY_IN_CLOUD JPEG + fallCheck Structured Schema
               </h2>
               <p className="text-sm text-ink-muted">
@@ -758,10 +758,10 @@ export function SmokePage() {
         </section>
 
         {/* (d) Two concurrent on-device calls */}
-        <section className="rounded-2xl border border-border-warm bg-surface p-5 shadow-sm">
+        <section className="rounded-2xl border border-border-warm bg-surface p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-ink">
+              <h2 className="section-title text-ink">
                 (d) Two Concurrent On-Device Calls
               </h2>
               <p className="text-sm text-ink-muted">
@@ -781,10 +781,10 @@ export function SmokePage() {
         </section>
 
         {/* (e) WebRTC into <video> + canvas.toBlob */}
-        <section className="rounded-2xl border border-border-warm bg-surface p-5 shadow-sm">
+        <section className="rounded-2xl border border-border-warm bg-surface p-4 sm:p-5">
           <div className="space-y-3">
             <div>
-              <h2 className="text-lg font-semibold text-ink">
+              <h2 className="section-title text-ink">
                 (e) Local WebRTC Stream + canvas.toBlob Capture
               </h2>
               <p className="text-sm text-ink-muted">

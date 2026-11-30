@@ -330,12 +330,12 @@ export function ZoneEditor({
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#171C26] sm:text-2xl">
+            <h1 className="flex items-center gap-2 page-title text-[#171C26]">
               {!embedded && <LookoutMark size={26} />}
               {camera ? `Room zones · ${camera.name}` : 'Room zone editor'}
             </h1>
             <p className="mt-1 text-sm text-[#525D70]">
-              Click corners on the camera snapshot to outline a zone, then double-click or press{' '}
+              Mark the corners of a zone, then double-click or press{' '}
               <strong className="font-semibold text-[#171C26]">Close polygon</strong>.
             </p>
           </div>
@@ -350,7 +350,7 @@ export function ZoneEditor({
                   : 'Open Zones while monitoring your camera to capture a live room snapshot first'
               }
               onClick={() => void handleAutoDetectZones()}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0F766E] bg-[#E6F4F1] px-4 text-sm font-semibold text-[#0D5F59] transition-colors hover:bg-[#0F766E] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#0F766E] bg-[#E6F4F1] px-4 text-sm font-semibold text-[#0D5F59] transition-colors hover:bg-[#0F766E] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {detecting ? (
                 <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
@@ -371,7 +371,7 @@ export function ZoneEditor({
               type="button"
               disabled={saving}
               onClick={() => void handleSaveZones()}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#0F766E] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#0D5F59] disabled:opacity-60"
             >
               <Save className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{saving ? 'Saving…' : 'Save zones'}</span>

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../rules/rule_compiler.dart';
 import '../theme.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/shared_widgets.dart';
 
 class _StandaloneChatMessage {
@@ -33,8 +34,12 @@ class RuleComposerScreen extends StatefulWidget {
   final RuleCompiler compiler;
   final List<String> availableZones;
   final String? initialText;
-  final void Function(CompiledRuleResult compiled, bool urgent, int cooldownMin)?
-      onSaveDraft;
+  final void Function(
+    CompiledRuleResult compiled,
+    bool urgent,
+    int cooldownMin,
+  )?
+  onSaveDraft;
 
   @override
   State<RuleComposerScreen> createState() => _RuleComposerScreenState();
@@ -57,20 +62,17 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
   static const List<(String, String)> _starters = [
     (
       '🌙 Doorway 10pm–6am',
-      'Alert me if someone enters the doorway between 10 pm and 6 am'
+      'Alert me if someone enters the doorway between 10 pm and 6 am',
     ),
     (
       '⏱️ Absence 2h daytime',
-      'Alert if nobody is seen in the living room for 2 hours between 8 am and 8 pm'
+      'Alert if nobody is seen in the living room for 2 hours between 8 am and 8 pm',
     ),
     (
       '📦 Holding a box',
-      'Alert when someone enters the doorway holding a cardboard box'
+      'Alert when someone enters the doorway holding a cardboard box',
     ),
-    (
-      '❓ Vague "at night"',
-      'Alert when someone enters the kitchen at night'
-    ),
+    ('❓ Vague "at night"', 'Alert when someone enters the kitchen at night'),
   ];
 
   @override
@@ -80,7 +82,7 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
       _StandaloneChatMessage(
         isUser: false,
         text:
-            "Hi! Tell me in plain English what Lookout should watch for.\n\nAvailable zones: ${widget.availableZones.join(', ')}.",
+            "Describe what Lookout should watch for.\n\nAvailable zones: ${widget.availableZones.join(', ')}.",
       ),
     );
     if (widget.initialText != null && widget.initialText!.trim().isNotEmpty) {
@@ -115,7 +117,10 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
     if (joined.contains('night') ||
         joined.contains('time') ||
         joined.contains('hour')) {
-      replies.addAll(const ['Between 22:00 and 06:00', 'Between 21:00 and 07:00']);
+      replies.addAll(const [
+        'Between 22:00 and 06:00',
+        'Between 21:00 and 07:00',
+      ]);
     }
     if (joined.contains('zone')) {
       for (final z in widget.availableZones.take(3)) {
@@ -133,7 +138,8 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
     if (text.isEmpty || _thinking) return;
     _inputCtrl.clear();
 
-    final isClarification = _activeDraft != null &&
+    final isClarification =
+        _activeDraft != null &&
         !_activeDraft!.canActivate &&
         _activeDraft!.unsupported.isEmpty &&
         _rootRuleText != null;
@@ -182,8 +188,9 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
           isUser: false,
           text: reply,
           compiled: compiled.error == null ? compiled : null,
-          quickReplies:
-              compiled.error == null ? _buildQuickReplies(compiled) : const [],
+          quickReplies: compiled.error == null
+              ? _buildQuickReplies(compiled)
+              : const [],
         ),
       );
     });
@@ -193,30 +200,35 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
   @override
   Widget build(BuildContext context) {
     final showStarters = _messages.length == 1 && !_thinking;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Rule Assistant'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilterChip(
-              label: const Text('Offline'),
-              avatar: const Icon(Icons.memory_rounded, size: 14),
-              selected: _proofModeOnDevice,
-              onSelected: (v) => setState(() => _proofModeOnDevice = v),
-              visualDensity: VisualDensity.compact,
-            ),
+    return LookoutPageScaffold(
+      title: 'Rule Assistant',
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: FilterChip(
+            label: const Text('Offline'),
+            avatar: const Icon(Icons.memory_rounded, size: 14),
+            selected: _proofModeOnDevice,
+            onSelected: (v) => setState(() => _proofModeOnDevice = v),
+            visualDensity: VisualDensity.compact,
           ),
-        ],
-      ),
+        ),
+      ],
       body: Column(
         children: [
           Expanded(
             child: ListView.builder(
               controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                10 + LookoutPageScaffold.topInset(context),
+                16,
+                16,
+              ),
               itemCount:
-                  _messages.length + (showStarters ? 1 : 0) + (_thinking ? 1 : 0),
+                  _messages.length +
+                  (showStarters ? 1 : 0) +
+                  (_thinking ? 1 : 0),
               itemBuilder: (context, index) {
                 if (showStarters && index == 1) {
                   return Padding(
@@ -254,7 +266,9 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
                       alignment: Alignment.centerRight,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 12),
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
                         decoration: BoxDecoration(
                           color: LookoutTheme.primaryDark,
                           borderRadius: BorderRadius.circular(18),
@@ -333,13 +347,15 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
                                         const SizedBox(width: 6),
                                         for (final m in const [5, 10, 30])
                                           Padding(
-                                            padding:
-                                                const EdgeInsets.only(right: 4),
+                                            padding: const EdgeInsets.only(
+                                              right: 4,
+                                            ),
                                             child: ChoiceChip(
                                               label: Text('${m}m'),
                                               selected: _cooldownMin == m,
                                               onSelected: (_) => setState(
-                                                  () => _cooldownMin = m),
+                                                () => _cooldownMin = m,
+                                              ),
                                               visualDensity:
                                                   VisualDensity.compact,
                                             ),
@@ -348,15 +364,17 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
                                     ),
                                     TextButton(
                                       onPressed: () => setState(
-                                          () => _showJson = !_showJson),
-                                      child: Text(_showJson
-                                          ? 'Hide JSON'
-                                          : 'View JSON'),
+                                        () => _showJson = !_showJson,
+                                      ),
+                                      child: Text(
+                                        _showJson ? 'Hide JSON' : 'View JSON',
+                                      ),
                                     ),
                                     if (_showJson)
                                       SelectableText(
-                                        const JsonEncoder.withIndent('  ')
-                                            .convert(compiled.toSchemaJson()),
+                                        const JsonEncoder.withIndent(
+                                          '  ',
+                                        ).convert(compiled.toSchemaJson()),
                                         style: const TextStyle(
                                           fontFamily: 'Courier',
                                           fontSize: 11,
@@ -375,7 +393,7 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
                                             );
                                             Navigator.of(context).pop(compiled);
                                           },
-                                          child: const Text('Save Rule Draft'),
+                                          child: const Text('Save draft'),
                                         ),
                                       ),
                                     ],
@@ -416,8 +434,9 @@ class _RuleComposerScreenState extends State<RuleComposerScreen> {
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
-                  onPressed:
-                      _thinking ? null : () => _sendMessage(_inputCtrl.text),
+                  onPressed: _thinking
+                      ? null
+                      : () => _sendMessage(_inputCtrl.text),
                   style: FilledButton.styleFrom(
                     shape: const CircleBorder(),
                     minimumSize: const Size(46, 46),

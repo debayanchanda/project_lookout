@@ -240,10 +240,10 @@ export function TimelinePage() {
       {/* Header + Date Switcher */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#171C26]">
+          <h1 className="page-title text-[#171C26]">
             Timeline &amp; Ask
           </h1>
-          <p className="mt-0.5 text-sm text-[#525D70]">
+          <p className="page-intro text-[#525D70]">
             Short activity notes and alerts in home time ({tz}).
           </p>
         </div>
@@ -288,7 +288,7 @@ export function TimelinePage() {
       </div>
 
       {/* Selected date caption */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E1D8] bg-white px-4 py-2.5 text-xs text-[#525D70]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E1D8] py-2.5 text-xs text-[#525D70]">
         <span className="font-semibold text-[#171C26]">
           {selectedDay.label} · {selectedDay.heading}
         </span>
@@ -307,7 +307,7 @@ export function TimelinePage() {
       ) : timelineItems.length === 0 ? (
         <EmptyState
           title={`No activity recorded for ${selectedDay.label.toLowerCase()}`}
-          description="As the home computer notices activity, short text notes and any alerts appear here."
+          description="Activity and alerts from the home computer will appear here."
           actionLabel={dayOffset !== 0 ? 'Jump to Today' : undefined}
           onAction={dayOffset !== 0 ? () => setDayOffset(0) : undefined}
         />
@@ -418,7 +418,7 @@ export function TimelinePage() {
       {/* Pinned Bottom Ask Panel + Expandable Answer Sheet */}
       <section
         aria-label="Ask about the day"
-        className="sticky bottom-16 z-20 rounded-2xl border border-[#E5E1D8] bg-white/95 p-4 shadow-md backdrop-blur-xs lg:bottom-4"
+        className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 rounded-2xl border border-[#E5E1D8] bg-white p-3 shadow-sm floating-chrome sm:p-4 lg:bottom-4"
       >
         {/* Expandable answer sheet */}
         {(latestAnswer || askPending) && (
@@ -436,7 +436,7 @@ export function TimelinePage() {
                 <button
                   type="button"
                   onClick={() => setAnswerSheetExpanded((v) => !v)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#0F766E] hover:bg-[#E6F4F1]"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#0F766E] hover:bg-[#E6F4F1]"
                 >
                   <span>{answerSheetExpanded ? 'Hide' : 'Show'}</span>
                   {answerSheetExpanded ? (
@@ -449,7 +449,7 @@ export function TimelinePage() {
             </div>
 
             {answerSheetExpanded && latestAnswer && (
-              <div className="mt-2.5 max-h-72 space-y-2.5 overflow-y-auto">
+              <div className="mt-2.5 max-h-[min(18rem,35dvh)] space-y-2.5 overflow-y-auto">
                 {askHistory.slice(0, 3).map((entry) => (
                   <AnswerBubble
                     key={entry.id}
@@ -469,6 +469,7 @@ export function TimelinePage() {
           pending={askPending}
           pendingCaption="Asking the home computer… (switching to cloud in 8 s)"
           showChips
+          compactChips
         />
       </section>
     </div>

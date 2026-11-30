@@ -4,6 +4,7 @@ import '../../config/remote_config.dart';
 import '../../models/timeline.dart';
 import '../../services/hybrid_ai_bridge.dart';
 import '../theme.dart';
+import '../widgets/lookout_header.dart';
 import '../widgets/shared_widgets.dart';
 
 /// Go/No-Go Hybrid AI Smoke Test screen (Task M1).
@@ -24,8 +25,9 @@ class SmokeTestScreen extends StatefulWidget {
 }
 
 class _SmokeTestScreenState extends State<SmokeTestScreen> {
-  final TextEditingController _questionCtrl =
-      TextEditingController(text: 'When did she last eat?');
+  final TextEditingController _questionCtrl = TextEditingController(
+    text: 'When did she last eat?',
+  );
 
   AiAvailability? _availability;
   HybridBridgeResult? _lastResult;
@@ -50,7 +52,8 @@ class _SmokeTestScreenState extends State<SmokeTestScreen> {
       ..writeln('Notes (time range | zone | activity | concern):');
     for (final n in AppConstants.sampleSmokeNotes) {
       buf.writeln(
-          "${n['range']} | ${n['zone']} | ${n['activity']} | ${n['concern']}");
+        "${n['range']} | ${n['zone']} | ${n['activity']} | ${n['concern']}",
+      );
     }
     buf
       ..writeln()
@@ -96,10 +99,15 @@ class _SmokeTestScreenState extends State<SmokeTestScreen> {
     final avail = _availability;
     final res = _lastResult;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Hybrid AI Smoke Test')),
+    return LookoutPageScaffold(
+      title: 'Hybrid AI Smoke Test',
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16 + LookoutPageScaffold.topInset(context),
+          16,
+          16,
+        ),
         children: [
           Card(
             child: Padding(
@@ -111,11 +119,8 @@ class _SmokeTestScreenState extends State<SmokeTestScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'On-Device Model Status',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          'On-device model',
+                          style: LookoutTheme.sectionTitle,
                         ),
                       ),
                       TextButton.icon(
@@ -168,21 +173,30 @@ class _SmokeTestScreenState extends State<SmokeTestScreen> {
               FilledButton.icon(
                 onPressed: _running
                     ? null
-                    : () => _runTest('only_on_device', 'Running On-Device Only...'),
+                    : () => _runTest(
+                        'only_on_device',
+                        'Running On-Device Only...',
+                      ),
                 icon: const Icon(Icons.memory_rounded),
                 label: const Text('On-Device Only (Offline OK)'),
               ),
               OutlinedButton.icon(
                 onPressed: _running
                     ? null
-                    : () => _runTest('prefer_on_device', 'Running Hybrid (Prefer On-Device)...'),
+                    : () => _runTest(
+                        'prefer_on_device',
+                        'Running Hybrid (Prefer On-Device)...',
+                      ),
                 icon: const Icon(Icons.auto_awesome_rounded),
                 label: const Text('Hybrid (Prefer On-Device)'),
               ),
               OutlinedButton.icon(
                 onPressed: _running
                     ? null
-                    : () => _runTest('only_in_cloud', 'Running Cloud Gemini (App Check)...'),
+                    : () => _runTest(
+                        'only_in_cloud',
+                        'Running Cloud Gemini (App Check)...',
+                      ),
                 icon: const Icon(Icons.cloud_outlined),
                 label: const Text('Cloud Gemini Only'),
               ),
@@ -226,8 +240,8 @@ class _SmokeTestScreenState extends State<SmokeTestScreen> {
                           source: res.ok ? res.source : 'blocked',
                           labelOverride: res.ok
                               ? (res.source == 'on_device'
-                                  ? 'Answered on this phone'
-                                  : 'Answered in the cloud')
+                                    ? 'Answered on this phone'
+                                    : 'Answered in the cloud')
                               : 'Failed (${res.source})',
                           latencyMs: res.latencyMs,
                         ),
@@ -251,10 +265,12 @@ class _SmokeTestScreenState extends State<SmokeTestScreen> {
                       Wrap(
                         spacing: 6,
                         children: res.noteTimes
-                            .map((t) => Chip(
-                                  label: Text(t),
-                                  visualDensity: VisualDensity.compact,
-                                ))
+                            .map(
+                              (t) => Chip(
+                                label: Text(t),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            )
                             .toList(),
                       ),
                     ],
