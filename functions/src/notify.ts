@@ -27,6 +27,7 @@ export interface FcmMulticastMessage {
   notification?: {
     title: string;
     body: string;
+    imageUrl?: string;
   };
   data: Record<string, string>;
   android?: {
@@ -36,6 +37,7 @@ export interface FcmMulticastMessage {
       channelId?: string;
       tag?: string;
       sound?: string;
+      imageUrl?: string;
       priority?: 'min' | 'low' | 'default' | 'high' | 'max';
     };
   };
@@ -43,12 +45,20 @@ export interface FcmMulticastMessage {
     headers?: Record<string, string>;
     payload?: {
       aps: {
+        alert?: {
+          title?: string;
+          body?: string;
+        };
         sound?: string;
         contentAvailable?: boolean;
+        mutableContent?: boolean;
         threadId?: string;
         'interruption-level'?: 'passive' | 'active' | 'time-sensitive' | 'critical';
         [customData: string]: unknown;
       };
+    };
+    fcmOptions?: {
+      imageUrl?: string;
     };
   };
   webpush?: {
@@ -56,6 +66,7 @@ export interface FcmMulticastMessage {
     notification?: {
       title: string;
       body: string;
+      image?: string;
       tag?: string;
       silent?: boolean;
     };
@@ -76,6 +87,7 @@ export interface NotifyDeps {
   sendMulticast: (message: FcmMulticastMessage) => Promise<FcmBatchResponse>;
   removeMemberTokens: (homeId: string, memberUid: string, invalidTokens: string[]) => Promise<void>;
   downloadAlertImage: (homeId: string, alertId: string) => Promise<Buffer | null>;
+  getAlertImageUrl?: (homeId: string, alertId: string) => Promise<string | null>;
   writeMailDoc: (mail: MailDoc) => Promise<void>;
   fetchFn: typeof fetch;
   claimDelivery: (
@@ -317,16 +329,29 @@ export function buildFcmMessage(params: {
   escalationLevel: 0 | 1 | 2;
   pushTitle: string;
   pushBody: string;
+  imageUrl?: string | null;
 }): FcmMulticastMessage {
-  const { tokens, homeId, alertId, alert, transition, escalationLevel, pushTitle, pushBody } =
-    params;
+  const {
+    tokens,
+    homeId,
+    alertId,
+    alert,
+    transition,
+    escalationLevel,
+    pushTitle,
+    pushBody,
+    imageUrl,
+  } = params;
   const kind = resolvePushKind(alert, transition);
   const effectiveStatus = resolveEffectiveStatus(alert, transition);
+  const normalizedImageUrl = imageUrl?.trim() || undefined;
 
   const pushData: PushData = {
     kind,
     homeId,
     alertId,
+    title: pushTitle,
+    body: pushBody,
     cameraId: alert.cameraId,
     cameraName: alert.cameraName,
     type: alert.type,
@@ -334,6 +359,8 @@ export function buildFcmMessage(params: {
     status: effectiveStatus,
     escalationLevel: String(escalationLevel) as '0' | '1' | '2',
     hasImage: alert.hasImage ? 'true' : 'false',
+    ...(normalizedImageUrl ? { imageUrl: normalizedImageUrl } : {}),
+    transition,
   };
 
   // Enforce strict Record<string, string> for FCM data payload.
@@ -346,6 +373,7 @@ export function buildFcmMessage(params: {
 
   // Silent replacement for alert_update (§29.3 & CONTRACT §5).
   if (kind === 'alert_update') {
+    const isRichImageAttachment = transition === 'image_attached' && Boolean(normalizedImageUrl);
     return {
       tokens,
       data,
@@ -353,19 +381,41 @@ export function buildFcmMessage(params: {
         priority: 'high',
         collapseKey: alertId,
       },
-      apns: {
-        headers: {
-          'apns-push-type': 'background',
-          'apns-priority': '5',
-          'apns-collapse-id': alertId,
-        },
-        payload: {
-          aps: {
-            contentAvailable: true,
-            threadId: alertId,
+      apns: isRichImageAttachment
+        ? {
+            headers: {
+              'apns-push-type': 'alert',
+              'apns-priority': '5',
+              'apns-collapse-id': alertId,
+            },
+            payload: {
+              aps: {
+                alert: {
+                  title: pushTitle,
+                  body: pushBody,
+                },
+                mutableContent: true,
+                threadId: alertId,
+                'interruption-level': 'passive',
+              },
+            },
+            fcmOptions: {
+              imageUrl: normalizedImageUrl,
+            },
+          }
+        : {
+            headers: {
+              'apns-push-type': 'background',
+              'apns-priority': '5',
+              'apns-collapse-id': alertId,
+            },
+            payload: {
+              aps: {
+                contentAvailable: true,
+                threadId: alertId,
+              },
+            },
           },
-        },
-      },
       webpush: {
         headers: {
           Urgency: 'normal',
@@ -396,6 +446,7 @@ export function buildFcmMessage(params: {
     notification: {
       title: pushTitle,
       body: pushBody,
+      ...(normalizedImageUrl ? { imageUrl: normalizedImageUrl } : {}),
     },
     data,
     android: {
@@ -406,6 +457,7 @@ export function buildFcmMessage(params: {
         tag: alertId,
         priority: androidNotifPriority,
         ...(withSound ? { sound: 'default' } : {}),
+        ...(normalizedImageUrl ? { imageUrl: normalizedImageUrl } : {}),
       },
     },
     apns: {
@@ -419,8 +471,10 @@ export function buildFcmMessage(params: {
           threadId: alertId,
           'interruption-level': iosInterruption,
           ...(withSound ? { sound: 'default' } : {}),
+          ...(normalizedImageUrl ? { mutableContent: true } : {}),
         },
       },
+      ...(normalizedImageUrl ? { fcmOptions: { imageUrl: normalizedImageUrl } } : {}),
     },
     webpush: {
       headers: {
@@ -429,6 +483,7 @@ export function buildFcmMessage(params: {
       notification: {
         title: pushTitle,
         body: pushBody,
+        ...(normalizedImageUrl ? { image: normalizedImageUrl } : {}),
         tag: alertId,
         silent: !withSound,
       },
@@ -582,6 +637,17 @@ export async function dispatchAlertNotification(
   const allTokens = Array.from(tokenOwners.keys());
   if (allTokens.length > 0) {
     const invalidByMember = new Map<string, Set<string>>();
+    const shouldIncludePushImage =
+      alert.hasImage &&
+      (transition === 'image_attached' || !isSilentUpdateTransition(transition));
+    let pushImageUrl: string | null = null;
+    if (shouldIncludePushImage && deps.getAlertImageUrl) {
+      try {
+        pushImageUrl = await deps.getAlertImageUrl(homeId, alertId);
+      } catch {
+        pushImageUrl = null;
+      }
+    }
 
     for (let i = 0; i < allTokens.length; i += FCM_BATCH_SIZE) {
       const batchTokens = allTokens.slice(i, i + FCM_BATCH_SIZE);
@@ -594,6 +660,7 @@ export async function dispatchAlertNotification(
         escalationLevel,
         pushTitle: formatted.pushTitle,
         pushBody: formatted.pushBody,
+        imageUrl: pushImageUrl,
       });
 
       try {

@@ -54,11 +54,14 @@ describe('buildFcmMessage (CONTRACT §5 & §29.3)', () => {
       kind: 'alert',
       homeId: 'h1',
       alertId: 'a1',
+      title: 'Possible fall in the kitchen',
+      body: '14:02 · On the floor beside the table',
       type: 'fall',
       severity: 'urgent',
       status: 'open',
       escalationLevel: '0',
       hasImage: 'true',
+      transition: 'created',
     });
     expect(urgentMsg.notification).toBeDefined();
     expect(urgentMsg.android?.notification?.channelId).toBe('urgent_alerts');
@@ -130,6 +133,59 @@ describe('buildFcmMessage (CONTRACT §5 & §29.3)', () => {
       pushBody: '14:02 · Monitoring is paused.',
     });
     expect(msg.data.kind).toBe('hub_status');
+  });
+
+  it('attaches signed imageUrl across Android, iOS mutable-content, and WebPush for visible alerts', () => {
+    const signedUrl = 'https://storage.googleapis.com/bucket/homes/h1/alerts/a1.jpg?X-Goog-Signature=abc';
+    const msg = buildFcmMessage({
+      tokens: ['tok-1'],
+      homeId: 'h1',
+      alertId: 'a1',
+      alert: makeAlert({ severity: 'urgent', hasImage: true }),
+      transition: 'created',
+      escalationLevel: 0,
+      pushTitle: 'Possible fall in the kitchen',
+      pushBody: '14:02 · On the floor beside the table',
+      imageUrl: signedUrl,
+    });
+
+    expect(msg.data.imageUrl).toBe(signedUrl);
+    expect(msg.notification?.imageUrl).toBe(signedUrl);
+    expect(msg.android?.notification?.imageUrl).toBe(signedUrl);
+    expect(msg.apns?.payload?.aps.mutableContent).toBe(true);
+    expect(msg.apns?.fcmOptions?.imageUrl).toBe(signedUrl);
+    expect(msg.webpush?.notification?.image).toBe(signedUrl);
+  });
+
+  it('upgrades open alert silently with image on image_attached (data-only Android, passive mutable APNs)', () => {
+    const signedUrl = 'https://storage.googleapis.com/bucket/homes/h1/alerts/a1.jpg?X-Goog-Signature=xyz';
+    const msg = buildFcmMessage({
+      tokens: ['tok-1'],
+      homeId: 'h1',
+      alertId: 'a1',
+      alert: makeAlert({ severity: 'urgent', status: 'open', hasImage: true }),
+      transition: 'image_attached',
+      escalationLevel: 0,
+      pushTitle: 'Possible fall in the kitchen',
+      pushBody: '14:02 · On the floor beside the table',
+      imageUrl: signedUrl,
+    });
+
+    expect(msg.data.kind).toBe('alert_update');
+    expect(msg.data.transition).toBe('image_attached');
+    expect(msg.data.hasImage).toBe('true');
+    expect(msg.data.imageUrl).toBe(signedUrl);
+    expect(msg.data.title).toBe('Possible fall in the kitchen');
+    // Android stays data-only so LookoutMessagingService silently updates BigPicture in-place.
+    expect(msg.notification).toBeUndefined();
+    expect(msg.android?.notification).toBeUndefined();
+    // iOS gets a passive, soundless mutable alert with same apns-collapse-id so NSE attaches image.
+    expect(msg.apns?.headers?.['apns-push-type']).toBe('alert');
+    expect(msg.apns?.headers?.['apns-collapse-id']).toBe('a1');
+    expect(msg.apns?.payload?.aps.mutableContent).toBe(true);
+    expect(msg.apns?.payload?.aps['interruption-level']).toBe('passive');
+    expect(msg.apns?.payload?.aps.sound).toBeUndefined();
+    expect(msg.apns?.fcmOptions?.imageUrl).toBe(signedUrl);
   });
 });
 
@@ -492,5 +548,58 @@ describe('dispatchAlertNotification', () => {
     expect(tgErr!.error).not.toContain('TEST_SECRET_BOT_TOKEN');
     expect(tgErr!.error).toContain('[REDACTED]');
     expect(result.notifyErrors.some((e) => e.channel === 'email')).toBe(true);
+  });
+
+  it('fetches signed imageUrl on image_attached and delivers silent rich push without failing if signing fails', async () => {
+    const signedUrl = 'https://storage.googleapis.com/bucket/homes/home_1/alerts/alert_img.jpg?X-Goog-Signature=test';
+    const h = makeHarness({
+      getAlertImageUrl: vi.fn(async () => signedUrl),
+    });
+
+    const result = await dispatchAlertNotification(h.deps, {
+      homeId: 'home_1',
+      alertId: 'alert_img',
+      home: { name: "Mum's flat", timezone: 'Asia/Kolkata', demo: false },
+      alert: makeAlert({ status: 'open', hasImage: true }),
+      members: h.members,
+      contacts: [],
+      transition: 'image_attached',
+      transitionKey: 'image_attached',
+      fcmOnly: true,
+    });
+
+    expect(result.skippedDuplicate).toBe(false);
+    expect(result.fcmSentCount).toBe(2);
+    expect(h.deps.getAlertImageUrl).toHaveBeenCalledWith('home_1', 'alert_img');
+    expect(h.sentFcm).toHaveLength(1);
+    const msg = h.sentFcm[0]!;
+    expect(msg.data.kind).toBe('alert_update');
+    expect(msg.data.transition).toBe('image_attached');
+    expect(msg.data.imageUrl).toBe(signedUrl);
+    expect(msg.notification).toBeUndefined();
+    expect(msg.apns?.payload?.aps.mutableContent).toBe(true);
+    expect(msg.apns?.fcmOptions?.imageUrl).toBe(signedUrl);
+
+    // Graceful degradation when signed URL generation throws (e.g. missing signBlob IAM role)
+    const hFallback = makeHarness({
+      getAlertImageUrl: vi.fn(async () => {
+        throw new Error('iam.serviceAccounts.signBlob permission denied');
+      }),
+    });
+    const fallbackRes = await dispatchAlertNotification(hFallback.deps, {
+      homeId: 'home_1',
+      alertId: 'alert_img_fallback',
+      home: { name: "Mum's flat", timezone: 'Asia/Kolkata', demo: false },
+      alert: makeAlert({ status: 'open', hasImage: true }),
+      members: hFallback.members,
+      contacts: [],
+      transition: 'image_attached',
+      transitionKey: 'image_attached',
+      fcmOnly: true,
+    });
+    expect(fallbackRes.fcmSentCount).toBe(2);
+    expect(fallbackRes.notifyErrors).toHaveLength(0);
+    expect(hFallback.sentFcm[0]!.data.imageUrl).toBeUndefined();
+    expect(hFallback.sentFcm[0]!.data.hasImage).toBe('true');
   });
 });

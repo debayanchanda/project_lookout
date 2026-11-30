@@ -123,9 +123,15 @@ class PushService {
       });
 
       // Foreground FCM banner on Android (iOS handles foreground presentation natively).
+      // Alert / alert_update / hub_status notifications are already rendered natively
+      // by LookoutMessagingService with BigPictureStyle and tag-based replacement.
       await _foregroundSub?.cancel();
       _foregroundSub = FirebaseMessaging.onMessage.listen((message) {
         if (kIsWeb || Platform.isIOS) return;
+        final kind = message.data['kind'] as String?;
+        if (kind == 'alert' || kind == 'alert_update' || kind == 'hub_status') {
+          return;
+        }
         final notif = message.notification;
         if (notif == null) return;
         final alertId = message.data['alertId'] as String?;

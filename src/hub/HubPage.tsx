@@ -808,6 +808,7 @@ export function HubPage() {
             strictLocal: strictLocalRef.current,
           }),
           privacy: privacyCtrlRef.current,
+          grabFrame: async () => (await readFrame())?.base64 ?? null,
           onAlertCreated: (alert) => {
             if (cancelled) return;
             setIncidentNotice({ id: alert.id, title: alert.title, detail: alert.contextLine });

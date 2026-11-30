@@ -14,6 +14,9 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.google.firebase.storage.FirebaseStorage
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
@@ -72,9 +75,9 @@ class LookoutMessagingService : FirebaseMessagingService() {
             if (status == "resolved" || status == "auto_resolved" || status == "acknowledged") {
                 // FCM posts background alerts under the server's tag and ID 0.
                 manager.cancel(alertId, 0)
+                manager.cancel(notificationId)
                 // Replace silently (no sound/vibration) or dismiss if resolved.
                 if (status == "resolved" || status == "auto_resolved") {
-                    manager.cancel(notificationId)
                     return
                 }
                 val title = data["title"] ?: "Alert updated"
@@ -87,49 +90,90 @@ class LookoutMessagingService : FirebaseMessagingService() {
                     .setAutoCancel(true)
                     .setContentIntent(buildOpenIntent(homeId, alertId))
                     .build()
-                runCatching { manager.notify(notificationId, silentNotif) }
+                runCatching { manager.notify(alertId, 0, silentNotif) }
+                return
+            }
+
+            // Asynchronous image attachment for an already-open alert: silently upgrade
+            // the existing notification in-place with BigPictureStyle (no second chime).
+            val hasImage = data["hasImage"] == "true"
+            val imageUrl = data["imageUrl"]
+            if (status == "open" && (hasImage || !imageUrl.isNullOrBlank())) {
+                val bmp = fetchAlertBitmap(homeId, alertId, imageUrl) ?: return
+                val severity = data["severity"] ?: "check_in"
+                val channelId = channelForSeverity(severity)
+                val title = data["title"] ?: "Lookout safety alert"
+                val body = data["body"] ?: "Tap to view details"
+                val upgraded = NotificationCompat.Builder(this, channelId)
+                    .setSmallIcon(R.drawable.ic_lookout_notification)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setLargeIcon(bmp)
+                    .setStyle(
+                        NotificationCompat.BigPictureStyle()
+                            .bigPicture(bmp)
+                            .bigLargeIcon(null as Bitmap?)
+                            .setSummaryText(body)
+                    )
+                    .setSilent(true)
+                    .setOnlyAlertOnce(true)
+                    .setAutoCancel(true)
+                    .setPriority(priorityForSeverity(severity))
+                    .setContentIntent(buildOpenIntent(homeId, alertId))
+                    .build()
+                runCatching { manager.notify(alertId, 0, upgraded) }
             }
             return
         }
 
         val severity = data["severity"] ?: "check_in"
-        val channelId = when (severity) {
-            "urgent" -> CHANNEL_URGENT
-            "info" -> CHANNEL_INFO
-            else -> CHANNEL_CHECK_IN
-        }
+        val channelId = channelForSeverity(severity)
         val title = data["title"] ?: message.notification?.title ?: "Lookout alert"
         val body = data["body"] ?: message.notification?.body ?: "Tap to view details"
         val hasImage = data["hasImage"] == "true"
+        val imageUrl = data["imageUrl"]
 
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_lookout_notification)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
-            .setPriority(
-                when (severity) {
-                    "urgent" -> NotificationCompat.PRIORITY_HIGH
-                    "info" -> NotificationCompat.PRIORITY_LOW
-                    else -> NotificationCompat.PRIORITY_DEFAULT
-                }
-            )
+            .setPriority(priorityForSeverity(severity))
             .setContentIntent(buildOpenIntent(homeId, alertId))
 
-        if (hasImage && homeId.isNotEmpty() && alertId.isNotEmpty()) {
-            fetchAlertBitmap(homeId, alertId)?.let { bmp ->
-                builder.setStyle(
-                    NotificationCompat.BigPictureStyle()
-                        .bigPicture(bmp)
-                        .setSummaryText(body)
-                )
+        if ((hasImage || !imageUrl.isNullOrBlank()) && homeId.isNotEmpty() && alertId.isNotEmpty()) {
+            fetchAlertBitmap(homeId, alertId, imageUrl)?.let { bmp ->
+                builder
+                    .setLargeIcon(bmp)
+                    .setStyle(
+                        NotificationCompat.BigPictureStyle()
+                            .bigPicture(bmp)
+                            .bigLargeIcon(null as Bitmap?)
+                            .setSummaryText(body)
+                    )
             }
         }
 
-        runCatching { manager.notify(notificationId, builder.build()) }
+        runCatching { manager.notify(alertId, 0, builder.build()) }
     }
 
-    private fun fetchAlertBitmap(homeId: String, alertId: String): Bitmap? {
+    private fun channelForSeverity(severity: String): String = when (severity) {
+        "urgent" -> CHANNEL_URGENT
+        "info" -> CHANNEL_INFO
+        else -> CHANNEL_CHECK_IN
+    }
+
+    private fun priorityForSeverity(severity: String): Int = when (severity) {
+        "urgent" -> NotificationCompat.PRIORITY_HIGH
+        "info" -> NotificationCompat.PRIORITY_LOW
+        else -> NotificationCompat.PRIORITY_DEFAULT
+    }
+
+    private fun fetchAlertBitmap(homeId: String, alertId: String, imageUrl: String?): Bitmap? {
+        if (!imageUrl.isNullOrBlank() && imageUrl.startsWith("https://")) {
+            fetchBitmapFromUrl(imageUrl)?.let { return it }
+        }
+        if (homeId.isEmpty() || alertId.isEmpty()) return null
         return try {
             val ref = FirebaseStorage.getInstance().reference
                 .child("homes/$homeId/alerts/$alertId.jpg")
@@ -137,6 +181,37 @@ class LookoutMessagingService : FirebaseMessagingService() {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    private fun fetchBitmapFromUrl(urlStr: String): Bitmap? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                instanceFollowRedirects = true
+            }
+            if (conn.responseCode !in 200..299) return null
+            val maxBytes = 256 * 1024
+            conn.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, read)
+                }
+                val bytes = out.toByteArray()
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            conn?.disconnect()
         }
     }
 

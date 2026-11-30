@@ -46,6 +46,21 @@ export function createAdminNotifyDeps(db: Firestore): NotifyDeps {
       const [buffer] = await file.download();
       return buffer;
     },
+    getAlertImageUrl: async (homeId, alertId) => {
+      try {
+        const file = bucket.file(`homes/${homeId}/alerts/${alertId}.jpg`);
+        const [exists] = await file.exists();
+        if (!exists) return null;
+        const [url] = await file.getSignedUrl({
+          version: 'v4',
+          action: 'read',
+          expires: Date.now() + 15 * 60 * 1000,
+        });
+        return url;
+      } catch {
+        return null;
+      }
+    },
     writeMailDoc: async (mail) => {
       if (process.env.ENABLE_EMAIL !== 'true') throw new Error('Email delivery is not configured.');
       await db.collection('mail').add({

@@ -362,4 +362,44 @@ describe('alertService', () => {
     expect(sorted[0]!.id).toBe(openId);
     expect(sorted[0]!.status).toBe('open');
   });
+
+  it('captures and uploads the triggering frame across all alert types without duplicating per alert', async () => {
+    const repos = createMemoryRepos();
+    const uploadSpy = vi.spyOn(repos.storage, 'uploadAlertImage');
+    const grabFrame = vi.fn(async () => 'trigger-frame-base64');
+    const svc = createAlertService({
+      repos,
+      homeId,
+      getSettings: () => ({ cloudFramesAllowed: true, alertImagesEnabled: true, strictLocal: false }),
+      privacy: { active: () => false, untilMs: () => null },
+      grabFrame,
+      clock: makeClock(1_764_407_100_000),
+      notifyBrowser: false,
+    });
+
+    // Fall immediate + enrich -> uploads once, not twice
+    const ep = makeEpisode({ id: 'ep-dedup' });
+    const fallId = await svc.onFallImmediate(ep);
+    await Promise.resolve();
+    await svc.onFallEnriched(ep, { action: 'alert', decision: 'confirmed_on_device', steps: [] }, 'enriched-frame');
+
+    const helpId = await svc.onHelp({ type: 'help_gesture', trackId: 't1', t: 100, zone: 'living room' });
+    const absenceId = await svc.onAbsence({ type: 'absence', trackId: 't1', t: 200, absenceMin: 45, zone: 'kitchen' }, 'Asia/Kolkata');
+    const stillId = await svc.onStill({ type: 'still_too_long', trackId: 't1', t: 300, stillMin: 30, zone: 'sofa' });
+    const ruleId = await svc.onRuleMatch({
+      matchedRuleIds: ['r1'],
+      summary: 'Near front door at night',
+      urgent: true,
+      visualQuestions: [],
+      event: { type: 'zone_entry', trackId: 't1', t: 400, zone: 'front door' },
+    });
+
+    // Flush microtasks for background image uploads
+    await new Promise((r) => setTimeout(r, 10));
+
+    for (const id of [fallId, helpId, absenceId, stillId, ruleId]) {
+      expect((await repos.alerts.get(homeId, id))?.hasImage).toBe(true);
+    }
+    expect(uploadSpy).toHaveBeenCalledTimes(5);
+  });
 });

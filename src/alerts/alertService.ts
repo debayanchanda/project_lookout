@@ -138,6 +138,8 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
   type EpisodeAlert = { alertId: string; owned: boolean };
   const episodeAlerts = new Map<string, EpisodeAlert>();
   const inflightEpisodeCreate = new Map<string, Promise<EpisodeAlert>>();
+  const uploadedAlertImages = new Set<string>();
+  const inflightImageUploads = new Map<string, Promise<boolean>>();
   const cameraMetadata = camera ? { cameraId: camera.id, cameraName: camera.name } : undefined;
   const locationForCopy = (zone?: string) => zone?.trim() ? zone : cameraMetadata?.cameraName ?? zone;
 
@@ -212,26 +214,40 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
     alertId: string,
     frameBase64?: string | null,
   ): Promise<boolean> {
+    if (uploadedAlertImages.has(alertId)) return true;
+    const inflight = inflightImageUploads.get(alertId);
+    if (inflight) return inflight;
+
     const settings = getSettings();
     if (!settings.alertImagesEnabled || settings.strictLocal || privacy.active()) {
       return false;
     }
 
-    const frame = frameBase64 ?? (await safeGrabFrame(grabFrame));
-    if (!frame) return false;
+    const promise = (async () => {
+      const frame = frameBase64 ?? (await safeGrabFrame(grabFrame));
+      if (!frame) return false;
 
-    try {
-      const ok = await repos.storage.uploadAlertImage(homeId, alertId, frame);
-      if (ok) {
-        try {
-          await repos.alerts.update(homeId, alertId, { hasImage: true });
-        } catch {
-          // Callable may already update hasImage or offline queue may apply later
+      try {
+        const ok = await repos.storage.uploadAlertImage(homeId, alertId, frame);
+        if (ok) {
+          uploadedAlertImages.add(alertId);
+          try {
+            await repos.alerts.update(homeId, alertId, { hasImage: true });
+          } catch {
+            // Callable may already update hasImage or offline queue may apply later
+          }
         }
+        return ok;
+      } catch {
+        return false;
       }
-      return ok;
-    } catch {
-      return false;
+    })();
+
+    inflightImageUploads.set(alertId, promise);
+    try {
+      return await promise;
+    } finally {
+      inflightImageUploads.delete(alertId);
     }
   }
 
@@ -242,7 +258,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
 
     async onFallImmediate(episode, initialDecision: Decision = 'unconfirmed') {
       const copy = alertCopy('fall', initialDecision, { zone: locationForCopy(episode.zone) });
-      const { alertId } = await ensureEpisodeAlert(episode, () => ({
+      const { alertId, created, owned } = await ensureEpisodeAlert(episode, () => ({
         type: 'fall',
         severity: initialDecision === 'check_in' ? 'check_in' : 'urgent',
         status: 'open',
@@ -256,6 +272,9 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         hasImage: false,
         escalationLevel: 0,
       }));
+      if (created && owned) {
+        void maybeUploadAlertImage(alertId);
+      }
       return alertId;
     },
 
@@ -332,6 +351,10 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         }
       }
 
+      if (owned) {
+        void maybeUploadAlertImage(alertId);
+      }
+
       return alertId;
     },
 
@@ -350,6 +373,9 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         hasImage: false,
         escalationLevel: 0,
       });
+      if (incident.created) {
+        void maybeUploadAlertImage(incident.id);
+      }
       return incident.id;
     },
 
@@ -362,7 +388,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         absenceMin: event.absenceMin,
         lastSeenTime,
       });
-      return createAndNotify({
+      const alertId = await createAndNotify({
         type: 'absence',
         severity: 'check_in',
         status: 'open',
@@ -375,6 +401,8 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         hasImage: false,
         escalationLevel: 0,
       });
+      void maybeUploadAlertImage(alertId);
+      return alertId;
     },
 
     async onStill(event) {
@@ -382,7 +410,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         zone: event.zone,
         stillMin: event.stillMin,
       });
-      return createAndNotify({
+      const alertId = await createAndNotify({
         type: 'still',
         severity: 'check_in',
         status: 'open',
@@ -395,6 +423,8 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         hasImage: false,
         escalationLevel: 0,
       });
+      void maybeUploadAlertImage(alertId);
+      return alertId;
     },
 
     async onRuleMatch(match, aiReason, steps = []) {
@@ -403,7 +433,7 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         ruleSummary: match.summary,
         aiReason,
       });
-      return createAndNotify({
+      const alertId = await createAndNotify({
         type: 'rule',
         severity: match.urgent ? 'urgent' : 'info',
         status: 'open',
@@ -417,6 +447,8 @@ export function createAlertService(deps: AlertServiceDeps): AlertService {
         hasImage: false,
         escalationLevel: 0,
       });
+      void maybeUploadAlertImage(alertId);
+      return alertId;
     },
 
     async resolveEpisode(episodeId, reason) {

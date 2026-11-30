@@ -167,6 +167,8 @@ export interface PushData {
   kind: 'alert' | 'alert_update' | 'hub_status';
   homeId: string;
   alertId?: string;
+  title?: string;
+  body?: string;
   cameraId?: string;
   cameraName?: string;
   type?: AlertType;
@@ -174,6 +176,8 @@ export interface PushData {
   status?: AlertStatus;
   escalationLevel?: '0' | '1' | '2';
   hasImage?: 'true' | 'false';
+  imageUrl?: string;
+  transition?: string;
 }
 
 // ---------- Server-only Internal Documents ----------
