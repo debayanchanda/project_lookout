@@ -1,6 +1,7 @@
 import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { getMessaging, type MulticastMessage } from 'firebase-admin/messaging';
 import { getStorage } from 'firebase-admin/storage';
+import * as logger from 'firebase-functions/logger';
 import { getPortalBaseUrl, readSecretSafely, TELEGRAM_BOT_TOKEN } from './config';
 import type { NotifyDeps } from './notify';
 import type { ContactDoc, HomeDoc, MemberDoc } from './types';
@@ -57,7 +58,12 @@ export function createAdminNotifyDeps(db: Firestore): NotifyDeps {
           expires: Date.now() + 15 * 60 * 1000,
         });
         return url;
-      } catch {
+      } catch (err) {
+        logger.warn('getAlertImageUrl failed; falling back to storage-only image', {
+          homeId,
+          alertId,
+          error: err instanceof Error ? err.message : String(err),
+        });
         return null;
       }
     },

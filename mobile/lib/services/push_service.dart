@@ -36,6 +36,18 @@ class PushService {
     final homeId = _activeHomeId;
     final uid = _activeUid;
     if (homeId == null || uid == null) return;
+    final oldToken = _activeToken;
+    try {
+      await _messaging.deleteToken();
+    } catch (e) {
+      debugPrint('deleteToken note: $e');
+    }
+    if (oldToken != null && oldToken.isNotEmpty) {
+      try {
+        await repo.removeFcmToken(homeId: homeId, uid: uid, token: oldToken);
+      } catch (_) {}
+    }
+    _activeToken = null;
     await initForHome(
       homeId: homeId,
       uid: uid,

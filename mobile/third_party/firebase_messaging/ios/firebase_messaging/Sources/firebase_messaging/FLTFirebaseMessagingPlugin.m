@@ -635,6 +635,35 @@ NSString *const kMessagingPresentationOptionsUserDefaults =
 - (void)application:(NSApplication *)application
     didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken {
 #else
+#if !TARGET_OS_OSX
+static FIRMessagingAPNSTokenType FLTResolveAPNSTokenType(void) {
+#if DEBUG
+  return FIRMessagingAPNSTokenTypeSandbox;
+#else
+  NSString *profilePath = [[NSBundle mainBundle] pathForResource:@"embedded" ofType:@"mobileprovision"];
+  if (profilePath != nil) {
+    NSData *profileData = [NSData dataWithContentsOfFile:profilePath];
+    if (profileData != nil) {
+      NSString *profileStr = [[NSString alloc] initWithData:profileData encoding:NSISOLatin1StringEncoding];
+      NSRange envRange = [profileStr rangeOfString:@"<key>aps-environment</key>"];
+      if (envRange.location != NSNotFound) {
+        NSUInteger searchStart = envRange.location + envRange.length;
+        NSUInteger searchLen = MIN((NSUInteger)80, profileStr.length - searchStart);
+        NSString *tail = [profileStr substringWithRange:NSMakeRange(searchStart, searchLen)];
+        if ([tail containsString:@"<string>development</string>"]) {
+          return FIRMessagingAPNSTokenTypeSandbox;
+        }
+        if ([tail containsString:@"<string>production</string>"]) {
+          return FIRMessagingAPNSTokenTypeProd;
+        }
+      }
+    }
+  }
+  return FIRMessagingAPNSTokenTypeUnknown;
+#endif
+}
+#endif
+
 - (void)application:(UIApplication *)application
     didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken {
 #endif
@@ -643,8 +672,12 @@ NSString *const kMessagingPresentationOptionsUserDefaults =
     _apnsToken = deviceToken;
     return;
   }
-  // Read aps-environment from the provisioning profile. Profile builds can use sandbox APNs.
+  // Explicitly match embedded.mobileprovision aps-environment so dev-signed Release/Profile builds use Sandbox APNs.
+#if TARGET_OS_OSX
   [messaging setAPNSToken:deviceToken type:FIRMessagingAPNSTokenTypeUnknown];
+#else
+  [messaging setAPNSToken:deviceToken type:FLTResolveAPNSTokenType()];
+#endif
 }
 
 #if TARGET_OS_OSX
@@ -1309,7 +1342,11 @@ NSString *const kMessagingPresentationOptionsUserDefaults =
   FIRMessaging *messaging = [FIRMessaging messaging];
 
   if (messaging.isAutoInitEnabled && messaging.APNSToken == nil && _apnsToken != nil) {
+#if TARGET_OS_OSX
     [messaging setAPNSToken:_apnsToken type:FIRMessagingAPNSTokenTypeUnknown];
+#else
+    [messaging setAPNSToken:_apnsToken type:FLTResolveAPNSTokenType()];
+#endif
     _apnsToken = nil;
   }
 }

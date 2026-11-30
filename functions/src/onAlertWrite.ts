@@ -49,6 +49,22 @@ export const onAlertWrite = onDocumentWritten(
           includeBackups: false,
         });
 
+        logger.info('onAlertWrite created dispatch', {
+          homeId,
+          alertId,
+          hasImage: after.hasImage,
+          memberCount: ctx.members.length,
+          members: ctx.members.map((m) => ({
+            uid: m.uid.slice(0, 6),
+            role: m.doc.role,
+            tokens: Array.isArray(m.doc.fcmTokens) ? m.doc.fcmTokens.length : 0,
+          })),
+          fcmSentCount: result.fcmSentCount,
+          invalidTokensRemoved: result.invalidTokensRemoved,
+          skippedDuplicate: result.skippedDuplicate,
+          notifyErrors: result.notifyErrors,
+        });
+
         if (result.skippedDuplicate) {
           return;
         }
@@ -119,7 +135,7 @@ export const onAlertWrite = onDocumentWritten(
         if (!ctx) return;
 
         const deps = createAdminNotifyDeps(db);
-        await dispatchAlertNotification(deps, {
+        const result = await dispatchAlertNotification(deps, {
           homeId,
           alertId,
           home: ctx.home,
@@ -130,6 +146,14 @@ export const onAlertWrite = onDocumentWritten(
           transitionKey: 'image_attached',
           escalationLevel: after.escalationLevel ?? 0,
           fcmOnly: true,
+        });
+        logger.info('onAlertWrite image_attached dispatch', {
+          homeId,
+          alertId,
+          fcmSentCount: result.fcmSentCount,
+          invalidTokensRemoved: result.invalidTokensRemoved,
+          skippedDuplicate: result.skippedDuplicate,
+          notifyErrors: result.notifyErrors,
         });
         return;
       }

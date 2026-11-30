@@ -245,7 +245,13 @@ class _HomeShellState extends State<HomeShell> {
       widget.onOpenAccount();
       return;
     }
-    await widget.pushService.cleanupOnSignOut();
+    try {
+      await widget.pushService
+          .cleanupOnSignOut()
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // Never block sign-out on token cleanup or network timeouts.
+    }
     await widget.authService.signOut();
   }
 
