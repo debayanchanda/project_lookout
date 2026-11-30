@@ -79,12 +79,14 @@ final class HybridAIBridge: NSObject {
         result(Self.errorRulePayload("Missing image bytes", reason: "unclear", source: "in_cloud"))
         return
       }
+      let mode = (args["mode"] as? String) ?? "prefer_on_device"
       let mimeType = (args["mimeType"] as? String) ?? "image/jpeg"
       let prompt = (args["prompt"] as? String) ?? ""
-      let cloudModel = (args["cloudModel"] as? String) ?? "gemini-2.5-flash"
+      let cloudModel = (args["cloudModel"] as? String) ?? "gemini-3.8-flash"
 
       Task {
         let payload = await executeDetectZones(
+          mode: mode,
           imageData: typedData.data,
           mimeType: mimeType,
           prompt: prompt,
@@ -298,11 +300,20 @@ final class HybridAIBridge: NSObject {
   // MARK: - Room Zone Auto-Detection (via FirebaseAILogic Multimodal)
 
   private func executeDetectZones(
+    mode: String,
     imageData: Data,
     mimeType: String,
     prompt: String,
     cloudModel: String
   ) async -> [String: Any] {
+    if mode == "only_on_device" {
+      return Self.errorRulePayload(
+        "Cloud zone detection is disabled by this home's privacy settings.",
+        reason: "policy_blocked",
+        latencyMs: 0,
+        source: "blocked"
+      )
+    }
     let start = Date()
     do {
       let model = FirebaseAI.firebaseAI(backend: .googleAI()).generativeModel(
@@ -388,23 +399,59 @@ final class HybridAIBridge: NSObject {
           cloudModel: cloudModel
         )
 
+        let validDaysSet: Set<String> = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        let allDays = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
         var clausesArray: [[String: Any]] = []
-        if let evt = out.eventType, !evt.isEmpty {
+        for c in out.clauses {
+          let evt = c.eventType.trimmingCharacters(in: .whitespacesAndNewlines)
+          if evt.isEmpty { continue }
+          let filteredDays = c.days
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { validDaysSet.contains($0) }
           var sched: [String: Any] = [
-            "all_day": out.allDay,
-            "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+            "all_day": c.allDay,
+            "days": filteredDays.isEmpty ? allDays : filteredDays,
           ]
-          if !out.allDay {
-            if let s = out.startHhMm, !s.isEmpty { sched["start_hhmm"] = s }
-            if let e = out.endHhMm, !e.isEmpty { sched["end_hhmm"] = e }
+          if !c.allDay {
+            if let s = c.startHhMm?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+              sched["start_hhmm"] = s
+            }
+            if let e = c.endHhMm?.trimmingCharacters(in: .whitespacesAndNewlines), !e.isEmpty {
+              sched["end_hhmm"] = e
+            }
           }
           var clause: [String: Any] = [
             "event_type": evt,
             "schedule": sched,
           ]
-          if let z = out.zoneName, !z.isEmpty { clause["zone_name"] = z }
-          if let d = out.durationMin, d > 0 { clause["duration_min"] = d }
-          if let vq = out.visualQuestion, !vq.isEmpty { clause["visual_question"] = vq }
+          if let z = c.zoneName?.trimmingCharacters(in: .whitespacesAndNewlines), !z.isEmpty {
+            clause["zone_name"] = z
+          }
+          if let d = c.durationMin, d > 0 {
+            clause["duration_min"] = d
+          }
+          if let vq = c.visualQuestion?.trimmingCharacters(in: .whitespacesAndNewlines), !vq.isEmpty {
+            clause["visual_question"] = vq
+          }
+          if let ak = c.activityKind?.trimmingCharacters(in: .whitespacesAndNewlines), !ak.isEmpty {
+            clause["activity_kind"] = ak
+          }
+          if let p = c.posture?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty {
+            clause["posture"] = p
+          }
+          if let op = c.countOp?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+             ["track", "more_than", "at_least", "fewer_than"].contains(op) {
+            var countDict: [String: Any] = ["op": op]
+            if op != "track", let n = c.countN {
+              countDict["n"] = n
+            } else {
+              countDict["n"] = NSNull()
+            }
+            clause["count"] = countDict
+          }
+          if let person = c.person?.trimmingCharacters(in: .whitespacesAndNewlines), !person.isEmpty {
+            clause["person"] = person
+          }
           clausesArray.append(clause)
         }
 
@@ -585,9 +632,9 @@ struct AskGenerableOutput {
 
 @available(iOS 26.0, *)
 @Generable
-struct RuleCompileGenerableOutput {
-  @Guide(description: "Trigger event type: one of person_present, zone_entry, zone_exit, possible_fall, help_gesture, absence, still_too_long. Leave nil if the request is unsupported.")
-  var eventType: String?
+struct RuleClauseGenerable {
+  @Guide(description: "Trigger event_type: one of person_present, zone_entry, zone_exit, possible_fall, help_gesture, absence, still_too_long, zone_dwell, left_through, arrived_through, activity, posture, zone_empty, visual_check.")
+  var eventType: String
 
   @Guide(description: "Zone name matching the provided home zones list, or nil if unspecified.")
   var zoneName: String?
@@ -601,16 +648,41 @@ struct RuleCompileGenerableOutput {
   @Guide(description: "End time in 24-hour HH:MM format (e.g. '06:00') when allDay is false, otherwise nil.")
   var endHhMm: String?
 
-  @Guide(description: "Duration in minutes (5..720) for absence or still_too_long rules, otherwise nil.")
+  @Guide(description: "Days of week as lowercase 3-letter codes from [mon, tue, wed, thu, fri, sat, sun]. Empty array means every day.")
+  var days: [String]
+
+  @Guide(description: "Duration in minutes (1..720 for zone_dwell, posture, left_through, zone_empty; 5..720 for absence or still_too_long), otherwise nil.")
   var durationMin: Int?
 
-  @Guide(description: "Optional yes/no visual question (<= 120 chars) like 'Is the person holding a cardboard box?', otherwise nil.")
+  @Guide(description: "Optional yes/no visual question (<= 120 chars) for visual_check or visible object check (e.g. 'Is the person knitting?'), otherwise nil.")
   var visualQuestion: String?
 
-  @Guide(description: "List of concise clarification questions if hours (e.g. 'at night'), zone, or duration are ambiguous; empty array if clear.")
+  @Guide(description: "For activity: one of eating_or_drinking, phone_call, using_phone, reading, using_computer, watching_tv, resting_possibly_asleep. For visual_check: short snake_case label (e.g. 'knitting'). Otherwise nil.")
+  var activityKind: String?
+
+  @Guide(description: "For posture event_type: one of standing, sitting, lying, bending, walking, reclining, kneeling, squatting. Otherwise nil.")
+  var posture: String?
+
+  @Guide(description: "Counting operator if the rule counts matches: one of track, more_than, at_least, fewer_than. Otherwise nil.")
+  var countOp: String?
+
+  @Guide(description: "Counting threshold integer (0..1000) when countOp is more_than, at_least, or fewer_than; nil for track or non-counting rules.")
+  var countN: Int?
+
+  @Guide(description: "Enrolled person name if the rule is scoped to one recognized person, otherwise nil.")
+  var person: String?
+}
+
+@available(iOS 26.0, *)
+@Generable
+struct RuleCompileGenerableOutput {
+  @Guide(description: "Up to 3 compiled rule clauses. Leave empty if the request is unsupported.")
+  var clauses: [RuleClauseGenerable]
+
+  @Guide(description: "List of concise clarification questions if hours (e.g. 'at night'), zone, duration, posture, activity, or count are ambiguous; empty array if clear.")
   var ambiguities: [String]
 
-  @Guide(description: "List of reasons if the request asks for unsupported things like identifying a specific individual, verifying medication/pills, listening for audio/shouting, or medical/emotional diagnosis; empty array if supported.")
+  @Guide(description: "List of reasons if the request asks for unsupported things like identifying unenrolled people or strangers, verifying medication/pills, listening for audio/shouting, or medical/emotional diagnosis; empty array if supported.")
   var unsupported: [String]
 
   @Guide(description: "A warm, clear 1-sentence summary of the alert rule (e.g. 'Alert when someone enters the doorway between 22:00 and 06:00.').")

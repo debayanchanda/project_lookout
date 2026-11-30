@@ -234,9 +234,11 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
             )
             return
         }
+        val mode = call.argument<String>("mode") ?: "prefer_on_device"
+        val inferenceMode = toInferenceMode(mode)
         val mimeType = call.argument<String>("mimeType") ?: "image/jpeg"
         val prompt = call.argument<String>("prompt") ?: ""
-        val cloudModel = call.argument<String>("cloudModel") ?: "gemini-2.5-flash"
+        val cloudModel = call.argument<String>("cloudModel") ?: "gemini-3.8-flash"
         val timeoutMs = (call.argument<Number>("timeoutMs")?.toLong() ?: 20000L).coerceIn(3000L, 45000L)
 
         scope.launch {
@@ -245,7 +247,7 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
                 try {
                     val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
                         modelName = cloudModel,
-                        onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)
+                        onDeviceConfig = OnDeviceConfig(mode = inferenceMode)
                     )
                     val input = content {
                         inlineData(imageBytes, mimeType)
@@ -263,13 +265,14 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
                         "error" to null
                     )
                 } catch (t: Throwable) {
+                    val isLocalOnly = inferenceMode == InferenceMode.ONLY_ON_DEVICE
                     mapOf(
                         "ok" to false,
                         "rawJson" to "",
-                        "source" to "in_cloud",
+                        "source" to (if (isLocalOnly) "blocked" else "in_cloud"),
                         "latencyMs" to (SystemClock.elapsedRealtime() - start).toInt(),
-                        "modelName" to cloudModel,
-                        "escalationReason" to classifyFailure(t),
+                        "modelName" to (if (isLocalOnly) "gemini_nano" else cloudModel),
+                        "escalationReason" to (if (isLocalOnly) "policy_blocked" else classifyFailure(t)),
                         "error" to (t.message ?: "unavailable")
                     )
                 }

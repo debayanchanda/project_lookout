@@ -193,8 +193,74 @@ class FirestoreRepo {
         .doc(homeId)
         .collection('rules')
         .snapshots()
-        .map((snap) =>
-            snap.docs.map((d) => RuleDoc.fromMap(d.id, d.data())).toList());
+        .map((snap) {
+      final list =
+          snap.docs.map((d) => RuleDoc.fromMap(d.id, d.data())).toList();
+      list.sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
+      return list;
+    });
+  }
+
+  /// Creates or updates a rule directly in `homes/{homeId}/rules/{ruleId}`
+  /// matching `firestore.rules` (`validRule` / `validRuleUpdate`).
+  Future<String> upsertRule({
+    required String homeId,
+    required RuleDoc rule,
+  }) async {
+    final col = _db.collection('homes').doc(homeId).collection('rules');
+    final id = rule.id.trim().isNotEmpty
+        ? rule.id.trim()
+        : 'rule-${DateTime.now().millisecondsSinceEpoch}';
+    final normalized = RuleDoc(
+      id: id,
+      text: rule.text,
+      humanSummary: rule.humanSummary,
+      clauses: rule.clauses,
+      ambiguities: rule.ambiguities,
+      unsupported: rule.unsupported,
+      state: rule.state,
+      urgent: rule.urgent,
+      cooldownMin: rule.cooldownMin,
+      builtIn: rule.builtIn,
+      locked: rule.locked,
+      createdBy: rule.createdBy,
+      updatedAtMs: rule.updatedAtMs > 0
+          ? rule.updatedAtMs
+          : DateTime.now().millisecondsSinceEpoch,
+      version: rule.version,
+    );
+    await col.doc(id).set(normalized.toFirestoreMap());
+    return id;
+  }
+
+  /// Pauses or activates an unlocked synced rule in Firestore.
+  Future<void> setRuleActive({
+    required String homeId,
+    required RuleDoc rule,
+    required bool active,
+  }) async {
+    if (rule.locked) return;
+    final ref =
+        _db.collection('homes').doc(homeId).collection('rules').doc(rule.id);
+    await ref.update({
+      'state': active ? 'active' : 'paused',
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      'version': (rule.version + 1).clamp(1, 10000),
+    });
+  }
+
+  /// Deletes an unlocked synced rule from Firestore.
+  Future<void> deleteRule({
+    required String homeId,
+    required RuleDoc rule,
+  }) async {
+    if (rule.locked) return;
+    await _db
+        .collection('homes')
+        .doc(homeId)
+        .collection('rules')
+        .doc(rule.id)
+        .delete();
   }
 
   /// Live contacts list (readable by owner per deployed firestore.rules;

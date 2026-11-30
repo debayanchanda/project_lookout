@@ -47,6 +47,7 @@ abstract class HybridAiPort {
     String mimeType = 'image/jpeg',
     required String prompt,
     required String cloudModel,
+    String mode = 'prefer_on_device',
     int timeoutMs = 20000,
   });
 }
@@ -228,6 +229,7 @@ class MethodChannelHybridAiBridge implements HybridAiPort {
     String mimeType = 'image/jpeg',
     required String prompt,
     required String cloudModel,
+    String mode = 'prefer_on_device',
     int timeoutMs = 20000,
   }) async {
     final stopwatch = Stopwatch()..start();
@@ -239,6 +241,7 @@ class MethodChannelHybridAiBridge implements HybridAiPort {
           'mimeType': mimeType,
           'prompt': prompt,
           'cloudModel': cloudModel,
+          'mode': mode,
           'timeoutMs': timeoutMs,
         },
       );

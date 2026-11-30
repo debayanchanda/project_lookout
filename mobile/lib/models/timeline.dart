@@ -1,4 +1,6 @@
 import 'home.dart';
+import 'rule.dart';
+export 'rule.dart';
 
 /// Optional structured observation data on a note (CONTRACT `NoteDetails`).
 /// Unknown keys are ignored so newer hubs stay compatible.
@@ -221,27 +223,128 @@ class RuleDoc {
     required this.state,
     required this.urgent,
     required this.cooldownMin,
+    this.clauses = const [],
+    this.ambiguities = const [],
+    this.unsupported = const [],
     this.builtIn = false,
+    this.locked = false,
+    this.createdBy = '',
+    this.updatedAtMs = 0,
+    this.version = 1,
   });
 
   final String id;
   final String text;
   final String humanSummary;
+  final List<RuleClauseDraft> clauses;
+  final List<String> ambiguities;
+  final List<String> unsupported;
   final String state;
   final bool urgent;
   final int cooldownMin;
   final bool builtIn;
+  final bool locked;
+  final String createdBy;
+  final int updatedAtMs;
+  final int version;
+
+  bool get isActive => state == 'active';
+
+  static List<String> _stringList(Object? raw) => raw is List
+      ? raw
+          .whereType<String>()
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList()
+      : const <String>[];
+
+  static List<RuleClauseDraft> _clauseList(Object? raw) => raw is List
+      ? raw
+          .whereType<Map>()
+          .map((m) => RuleClauseDraft.fromMap(Map<String, dynamic>.from(m)))
+          .toList()
+      : const <RuleClauseDraft>[];
+
+  /// Serializes to the exact schema validated by `firestore.rules` (`validRule`).
+  Map<String, dynamic> toFirestoreMap() {
+    final safeText = text.trim();
+    final clippedText =
+        safeText.length > 500 ? safeText.substring(0, 500) : safeText;
+    final safeSummary =
+        humanSummary.trim().isNotEmpty ? humanSummary.trim() : clippedText;
+    final clippedSummary =
+        safeSummary.length > 500 ? safeSummary.substring(0, 500) : safeSummary;
+    final safeId = id.trim();
+    final clippedId = safeId.length > 128 ? safeId.substring(0, 128) : safeId;
+    final safeCreatedBy = createdBy.trim();
+    final clippedCreatedBy = safeCreatedBy.length > 128
+        ? safeCreatedBy.substring(0, 128)
+        : safeCreatedBy;
+
+    List<String> clipStrings5(List<String> items) => items
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .take(5)
+        .map((s) => s.length > 200 ? s.substring(0, 200) : s)
+        .toList();
+
+    return {
+      if (clippedId.isNotEmpty) 'id': clippedId,
+      'text': clippedText.isNotEmpty ? clippedText : 'Custom rule',
+      'compiled': {
+        'clauses': clauses.take(4).map((c) => c.toMap()).toList(),
+        'ambiguities': clipStrings5(ambiguities),
+        'unsupported': clipStrings5(unsupported),
+        'human_summary': clippedSummary,
+      },
+      'state': const {'draft', 'needs_clarification', 'active', 'paused', 'error'}
+              .contains(state)
+          ? state
+          : 'draft',
+      'cooldownMin': cooldownMin.clamp(1, 1440),
+      'urgent': urgent,
+      'builtIn': builtIn,
+      'locked': locked,
+      'createdBy': clippedCreatedBy,
+      'updatedAt':
+          updatedAtMs > 0 ? updatedAtMs : DateTime.now().millisecondsSinceEpoch,
+      'version': version.clamp(1, 10000),
+    };
+  }
 
   factory RuleDoc.fromMap(String id, Map<String, dynamic> map) {
+    final compiledRaw = map['compiled'];
+    final compiled =
+        compiledRaw is Map ? Map<String, dynamic>.from(compiledRaw) : null;
+    final text = (map['text'] as String?) ?? '';
+    final compiledSummary = (compiled?['human_summary'] as String?)?.trim();
+    final legacySummary = (map['humanSummary'] as String?)?.trim();
+    final summary = (compiledSummary != null && compiledSummary.isNotEmpty)
+        ? compiledSummary
+        : ((legacySummary != null && legacySummary.isNotEmpty)
+            ? legacySummary
+            : text);
+    final clauses = _clauseList(compiled?['clauses'] ?? map['clauses']);
+    final ambiguities = _stringList(compiled?['ambiguities']);
+    final unsupported = _stringList(compiled?['unsupported']);
+
     return RuleDoc(
       id: id,
-      text: (map['text'] as String?) ?? '',
-      humanSummary:
-          (map['humanSummary'] as String?) ?? (map['text'] as String?) ?? '',
+      text: text,
+      humanSummary: summary,
+      clauses: clauses,
+      ambiguities: ambiguities,
+      unsupported: unsupported,
       state: (map['state'] as String?) ?? 'active',
       urgent: (map['urgent'] as bool?) ?? false,
       cooldownMin: dynamicToInt(map['cooldownMin']) ?? 10,
       builtIn: (map['builtIn'] as bool?) ?? false,
+      locked: (map['locked'] as bool?) ?? false,
+      createdBy: (map['createdBy'] as String?) ?? '',
+      updatedAtMs: dynamicToInt(map['updatedAt']) ??
+          timestampToDateTime(map['updatedAt'])?.millisecondsSinceEpoch ??
+          0,
+      version: dynamicToInt(map['version']) ?? 1,
     );
   }
 }

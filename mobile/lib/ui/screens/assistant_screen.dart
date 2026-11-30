@@ -48,6 +48,7 @@ class AssistantScreen extends StatefulWidget {
     required this.ruleCompiler,
     required this.localRulesStore,
     required this.modeNotifier,
+    this.onSaveSyncedRule,
     this.onJumpToTime,
     this.onOpenWatching,
   });
@@ -60,6 +61,12 @@ class AssistantScreen extends StatefulWidget {
   final RuleCompiler ruleCompiler;
   final LocalRulesStore localRulesStore;
   final ValueNotifier<AssistantMode> modeNotifier;
+  final Future<void> Function(
+    CompiledRuleResult compiled,
+    bool urgent,
+    int cooldownMin,
+  )?
+  onSaveSyncedRule;
   final ValueChanged<String>? onJumpToTime;
   final VoidCallback? onOpenWatching;
 
@@ -73,6 +80,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   bool _proofModeOnDevice = false;
   bool _busy = false;
+  bool _savingRule = false;
 
   // Ask thread state
   final List<_AskMessage> _askMessages = [];
@@ -274,7 +282,48 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> _saveRuleDraft(CompiledRuleResult draft) async {
-    if (!draft.canActivate) return;
+    if (!draft.canActivate || _savingRule) return;
+    final syncSave = widget.onSaveSyncedRule;
+    if (syncSave != null) {
+      setState(() => _savingRule = true);
+      try {
+        await syncSave(draft, _urgent, _cooldownMin);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _savingRule = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not sync rule to Home Hub ($e).')),
+        );
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _savingRule = false;
+        _activeDraft = null;
+        _rootRuleText = null;
+        _ruleMessages.add(
+          const _RuleChatMessage(
+            isUser: false,
+            text:
+                'Rule activated and synced to your Home Hub. You can pause or remove it anytime in the Watching tab.',
+          ),
+        );
+      });
+      _scrollToBottom();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Rule active on Home Hub.'),
+          action: widget.onOpenWatching != null
+              ? SnackBarAction(
+                  label: 'View in Watching',
+                  onPressed: widget.onOpenWatching!,
+                )
+              : null,
+        ),
+      );
+      return;
+    }
+
     await widget.localRulesStore.addRule(
       compiled: draft,
       urgent: _urgent,
@@ -504,6 +553,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
           urgent: _urgent,
           cooldownMin: _cooldownMin,
           showJson: _showJson,
+          syncsToHub: widget.onSaveSyncedRule != null,
+          savingRule: _savingRule,
           onToggleUrgent: (v) => setState(() => _urgent = v),
           onSelectCooldown: (m) => setState(() => _cooldownMin = m),
           onToggleJson: () => setState(() => _showJson = !_showJson),
@@ -605,6 +656,8 @@ class _RuleBubble extends StatelessWidget {
     required this.urgent,
     required this.cooldownMin,
     required this.showJson,
+    required this.syncsToHub,
+    required this.savingRule,
     required this.onToggleUrgent,
     required this.onSelectCooldown,
     required this.onToggleJson,
@@ -617,6 +670,8 @@ class _RuleBubble extends StatelessWidget {
   final bool urgent;
   final int cooldownMin;
   final bool showJson;
+  final bool syncsToHub;
+  final bool savingRule;
   final ValueChanged<bool> onToggleUrgent;
   final ValueChanged<int> onSelectCooldown;
   final VoidCallback onToggleJson;
@@ -787,6 +842,12 @@ class _RuleBubble extends StatelessWidget {
                                 label: 'Check',
                                 value: clause.visualQuestion!,
                               ),
+                            if (clause.qualifiers.isNotEmpty)
+                              _ClauseMetaRow(
+                                icon: Icons.tune_rounded,
+                                label: 'Details',
+                                value: clause.qualifiers.join(' · '),
+                              ),
                           ],
                         ),
                       ),
@@ -865,12 +926,31 @@ class _RuleBubble extends StatelessWidget {
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
-                            onPressed: () => onSaveDraft(compiled),
-                            icon: const Icon(
-                              Icons.bookmark_add_outlined,
-                              size: 18,
+                            onPressed: savingRule
+                                ? null
+                                : () => onSaveDraft(compiled),
+                            icon: savingRule
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Icon(
+                                    syncsToHub
+                                        ? Icons.cloud_done_outlined
+                                        : Icons.bookmark_add_outlined,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              savingRule
+                                  ? 'Syncing to Hub…'
+                                  : (syncsToHub
+                                        ? 'Activate on Home Hub'
+                                        : 'Save Rule Draft'),
                             ),
-                            label: const Text('Save Rule Draft'),
                           ),
                         ),
                       ],

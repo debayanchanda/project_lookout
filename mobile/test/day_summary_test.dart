@@ -55,6 +55,7 @@ class _SummaryFakeBridge implements HybridAiPort {
     String mimeType = 'image/jpeg',
     required String prompt,
     required String cloudModel,
+    String mode = 'prefer_on_device',
     int timeoutMs = 20000,
   }) async =>
       const RuleCompileBridgeResult(

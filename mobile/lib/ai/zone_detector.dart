@@ -140,12 +140,14 @@ Future<ZoneDetectOutput> detectRoomZonesOnPhone({
   required Uint8List imageBytes,
   required String cloudModel,
   String mimeType = 'image/jpeg',
+  bool allowCloud = true,
 }) async {
   final res = await bridge.detectZones(
     imageBytes: imageBytes,
     mimeType: mimeType,
     prompt: kZoneDetectPrompt,
     cloudModel: cloudModel,
+    mode: allowCloud ? 'prefer_on_device' : 'only_on_device',
   );
   if (!res.ok) {
     return ZoneDetectOutput(

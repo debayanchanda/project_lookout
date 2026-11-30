@@ -26,6 +26,9 @@ class ZoneEditorScreen extends StatefulWidget {
     required this.homeName,
     required this.initialZones,
     this.cameras,
+    this.homeStream,
+    this.homeSettings = const HomeSettings(),
+    this.privacyUntil,
     required this.bridge,
     required this.cloudModel,
     required this.onSaveZones,
@@ -36,6 +39,9 @@ class ZoneEditorScreen extends StatefulWidget {
   final String homeName;
   final List<HomeZone> initialZones;
   final Stream<List<HomeCamera>>? cameras;
+  final Stream<HomeDoc?>? homeStream;
+  final HomeSettings homeSettings;
+  final DateTime? privacyUntil;
   final HybridAiPort bridge;
   final String cloudModel;
   final Future<void> Function(List<HomeZone> zones, String? cameraId)
@@ -58,10 +64,21 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
   ];
 
   late List<HomeZone> _allZones;
+  late HomeSettings _settings;
+  DateTime? _privacyUntil;
   StreamSubscription<List<HomeCamera>>? _camerasSub;
+  StreamSubscription<HomeDoc?>? _homeSub;
   List<HomeCamera> _cameras = const [];
   String? _selectedCameraId;
   int _snapshotRequestId = 0;
+
+  bool get _isPrivacyActive =>
+      _privacyUntil != null && _privacyUntil!.isAfter(DateTime.now());
+
+  bool get _cloudFramesPermitted =>
+      !_isPrivacyActive &&
+      !_settings.strictLocal &&
+      _settings.cloudFramesAllowed;
 
   final _nameController = TextEditingController();
   final _snapshotUrlController = TextEditingController();
@@ -98,16 +115,37 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
   void initState() {
     super.initState();
     _allZones = List<HomeZone>.from(widget.initialZones);
+    _settings = widget.homeSettings;
+    _privacyUntil = widget.privacyUntil;
     _loadSavedSnapshotUrl();
     _camerasSub = widget.cameras?.listen(
       _onCamerasUpdated,
       onError: (Object _) {},
     );
+    _homeSub = widget.homeStream?.listen(
+      _onHomeUpdated,
+      onError: (Object _) {},
+    );
+  }
+
+  void _onHomeUpdated(HomeDoc? home) {
+    if (!mounted || home == null) return;
+    final privacyNow = home.isPrivacyActive();
+    setState(() {
+      _settings = home.settings;
+      _privacyUntil = home.privacyUntil;
+      if (privacyNow) {
+        _snapshotBytes = null;
+        _statusMessage =
+            'Privacy Mode is active. Snapshots and AI zone detection are paused.';
+      }
+    });
   }
 
   @override
   void dispose() {
     unawaited(_camerasSub?.cancel());
+    unawaited(_homeSub?.cancel());
     _nameController.dispose();
     _snapshotUrlController.dispose();
     super.dispose();
@@ -178,6 +216,14 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     Uri uri, {
     bool silentSuccess = false,
   }) async {
+    if (_isPrivacyActive) {
+      setState(() {
+        _snapshotBytes = null;
+        _statusMessage =
+            'Privacy Mode is active. Room snapshots are paused until Privacy Mode ends.';
+      });
+      return false;
+    }
     final reqId = ++_snapshotRequestId;
     setState(() {
       _loadingSnapshot = true;
@@ -236,7 +282,92 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     return _fetchSnapshotFromUri(uri, silentSuccess: silentSuccess);
   }
 
+  Future<({bool useCloud})?> _confirmZoneDetectionDialog(
+    Uint8List snapshotBytes,
+  ) async {
+    final cloudPermitted = _cloudFramesPermitted;
+    var useCloud = cloudPermitted;
+    final blockedReason = _settings.strictLocal
+        ? 'Cloud confirmation is off in Strict local AI.'
+        : 'Cloud frames are disabled in this home\'s privacy settings.';
+
+    return showDialog<({bool useCloud})>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Review snapshot before AI detection'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        snapshotBytes,
+                        fit: BoxFit.contain,
+                        gaplessPlayback: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'On-device AI is tried first when supported. Nothing is saved until you review and tap Save.',
+                      style: TextStyle(fontSize: 13, height: 1.4),
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: cloudPermitted && useCloud,
+                      onChanged: cloudPermitted
+                          ? (v) => setDialogState(() => useCloud = v ?? false)
+                          : null,
+                      title: const Text(
+                        'Allow cloud Gemini for this snapshot',
+                        style: TextStyle(fontSize: 13.5),
+                      ),
+                      subtitle: !cloudPermitted
+                          ? Text(
+                              blockedReason,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: LookoutTheme.muted,
+                              ),
+                            )
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop((
+                    useCloud: cloudPermitted && useCloud,
+                  )),
+                  child: const Text('Detect zones'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _autoDetectZones() async {
+    if (_isPrivacyActive) {
+      setState(() {
+        _statusMessage =
+            'Area suggestions are paused while Privacy Mode is active.';
+      });
+      return;
+    }
     final bytes = _snapshotBytes;
     if (bytes == null || bytes.isEmpty) {
       setState(() {
@@ -244,6 +375,27 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
       });
       return;
     }
+
+    final decision = await _confirmZoneDetectionDialog(bytes);
+    if (!mounted || decision == null) return;
+
+    // Re-check live privacy settings after dialog confirmation.
+    if (_isPrivacyActive) {
+      setState(() {
+        _statusMessage =
+            'Privacy Mode turned on. No snapshot was sent for AI detection.';
+      });
+      return;
+    }
+    final allowCloud = decision.useCloud && _cloudFramesPermitted;
+    if (decision.useCloud && !allowCloud) {
+      setState(() {
+        _statusMessage =
+            'Privacy settings changed. No snapshot was sent to the cloud.';
+      });
+      return;
+    }
+
     setState(() {
       _detecting = true;
       _statusMessage = null;
@@ -253,10 +405,15 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
         bridge: widget.bridge,
         imageBytes: bytes,
         cloudModel: widget.cloudModel,
+        allowCloud: allowCloud,
       );
       if (!mounted) return;
       if (out.error != null) {
-        setState(() => _statusMessage = 'Auto-detect error: ${out.error}');
+        setState(() {
+          _statusMessage = !allowCloud
+              ? 'On-device zone detection unavailable and cloud frames are off (${out.error}). Draw zones manually or allow cloud frames in Settings.'
+              : 'Auto-detect error: ${out.error}';
+        });
         return;
       }
       if (out.zones.isEmpty) {
@@ -492,7 +649,10 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: (_detecting || _snapshotBytes == null)
+                        onPressed:
+                            (_detecting ||
+                                _snapshotBytes == null ||
+                                _isPrivacyActive)
                             ? null
                             : _autoDetectZones,
                         icon: _detecting

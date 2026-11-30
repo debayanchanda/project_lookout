@@ -479,6 +479,29 @@ class _HomeShellState extends State<HomeShell> {
                       ruleCompiler: _ruleCompiler,
                       localRulesStore: widget.localRulesStore,
                       modeNotifier: _assistantMode,
+                      onSaveSyncedRule: widget.isPreview
+                          ? null
+                          : (compiled, urgent, cooldownMin) async {
+                              final nowMs =
+                                  DateTime.now().millisecondsSinceEpoch;
+                              await widget.repo.upsertRule(
+                                homeId: widget.homeId,
+                                rule: RuleDoc(
+                                  id: 'rule-$nowMs',
+                                  text: compiled.originalText,
+                                  humanSummary: compiled.humanSummary,
+                                  clauses: compiled.clauses,
+                                  ambiguities: compiled.ambiguities,
+                                  unsupported: compiled.unsupported,
+                                  state: 'active',
+                                  urgent: urgent,
+                                  cooldownMin: cooldownMin,
+                                  createdBy: widget.uid,
+                                  updatedAtMs: nowMs,
+                                  version: 1,
+                                ),
+                              );
+                            },
                       onJumpToTime: (t) {
                         setState(() {
                           _highlightedTime = t;
@@ -496,12 +519,53 @@ class _HomeShellState extends State<HomeShell> {
                         _assistantMode.value = AssistantMode.rule;
                         setState(() => _tabIndex = 1);
                       },
+                      onToggleSyncedRule: widget.isPreview
+                          ? null
+                          : (rule, active) => widget.repo.setRuleActive(
+                                homeId: widget.homeId,
+                                rule: rule,
+                                active: active,
+                              ),
+                      onDeleteSyncedRule: widget.isPreview
+                          ? null
+                          : (rule) => widget.repo.deleteRule(
+                                homeId: widget.homeId,
+                                rule: rule,
+                              ),
+                      onPromoteDraftToHub: widget.isPreview
+                          ? null
+                          : (draft) async {
+                              final nowMs =
+                                  DateTime.now().millisecondsSinceEpoch;
+                              await widget.repo.upsertRule(
+                                homeId: widget.homeId,
+                                rule: RuleDoc(
+                                  id: 'rule-$nowMs',
+                                  text: draft.compiled.originalText,
+                                  humanSummary: draft.compiled.humanSummary,
+                                  clauses: draft.compiled.clauses,
+                                  ambiguities: draft.compiled.ambiguities,
+                                  unsupported: draft.compiled.unsupported,
+                                  state: draft.active ? 'active' : 'paused',
+                                  urgent: draft.urgent,
+                                  cooldownMin: draft.cooldownMin,
+                                  createdBy: widget.uid,
+                                  updatedAtMs: nowMs,
+                                  version: 1,
+                                ),
+                              );
+                            },
                       onEditZonesTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => ZoneEditorScreen(
                               homeName: home.name,
                               initialZones: home.zones,
+                              homeSettings: home.settings,
+                              privacyUntil: home.privacyUntil,
+                              homeStream: widget.isPreview
+                                  ? null
+                                  : widget.repo.watchHome(widget.homeId),
                               cameras: widget.isPreview
                                   ? null
                                   : widget.repo.watchHomeCameras(widget.homeId),

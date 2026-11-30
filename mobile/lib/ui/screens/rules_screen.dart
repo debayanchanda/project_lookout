@@ -21,6 +21,9 @@ class RulesScreen extends StatelessWidget {
     this.standalonePreview = false,
     this.onCreateRuleTap,
     this.onEditZonesTap,
+    this.onToggleSyncedRule,
+    this.onDeleteSyncedRule,
+    this.onPromoteDraftToHub,
   });
 
   final RuleCompiler compiler;
@@ -30,6 +33,9 @@ class RulesScreen extends StatelessWidget {
   final bool standalonePreview;
   final VoidCallback? onCreateRuleTap;
   final VoidCallback? onEditZonesTap;
+  final Future<void> Function(RuleDoc rule, bool active)? onToggleSyncedRule;
+  final Future<void> Function(RuleDoc rule)? onDeleteSyncedRule;
+  final Future<void> Function(SavedLocalRule draft)? onPromoteDraftToHub;
 
   Future<void> _openStandaloneComposer(BuildContext context) async {
     await Navigator.of(context).push<CompiledRuleResult>(
@@ -318,6 +324,38 @@ class RulesScreen extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (onPromoteDraftToHub != null &&
+                                r.compiled.canActivate)
+                              TextButton.icon(
+                                onPressed: () async {
+                                  try {
+                                    await onPromoteDraftToHub!(r);
+                                    await localRulesStore.deleteRule(r.id);
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Rule synced to Home Hub.',
+                                        ),
+                                      ),
+                                    );
+                                  } catch (e) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Could not sync rule ($e).',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.cloud_upload_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Sync'),
+                              ),
                             IconButton(
                               tooltip: 'Delete rule draft',
                               icon: const Icon(
@@ -337,23 +375,123 @@ class RulesScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: SurfaceCard(
-                    padding: EdgeInsets.zero,
-                    child: ListTile(
-                      title: Text(
-                        synced.humanSummary,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        'Active on Home Hub · ${synced.state} · ${synced.cooldownMin}m cooldown',
-                      ),
-                      trailing: Icon(
-                        synced.state == 'active'
-                            ? Icons.check_circle_rounded
-                            : Icons.pause_circle_outline_rounded,
-                        color: synced.state == 'active'
-                            ? LookoutTheme.ok
-                            : LookoutTheme.muted,
-                      ),
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                synced.humanSummary,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: synced.isActive
+                                      ? LookoutTheme.ink
+                                      : LookoutTheme.muted,
+                                ),
+                              ),
+                            ),
+                            if (onToggleSyncedRule != null && !synced.locked)
+                              Switch.adaptive(
+                                value: synced.isActive,
+                                onChanged: (v) async {
+                                  try {
+                                    await onToggleSyncedRule!(synced, v);
+                                  } catch (e) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Could not update rule ($e).',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                              )
+                            else
+                              Icon(
+                                synced.isActive
+                                    ? Icons.check_circle_rounded
+                                    : Icons.pause_circle_outline_rounded,
+                                color: synced.isActive
+                                    ? LookoutTheme.ok
+                                    : LookoutTheme.muted,
+                              ),
+                          ],
+                        ),
+                        if (synced.clauses.isNotEmpty || synced.urgent) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final clause in synced.clauses) ...[
+                                _SmallTag(
+                                  icon: Icons.sensors_rounded,
+                                  text: clause.eventDisplayLabel,
+                                ),
+                                _SmallTag(
+                                  icon: Icons.place_outlined,
+                                  text: clause.zoneName ?? 'Any area',
+                                ),
+                                _SmallTag(
+                                  icon: Icons.schedule_rounded,
+                                  text: clause.schedule.displayLabel,
+                                ),
+                                for (final q in clause.qualifiers)
+                                  _SmallTag(icon: Icons.tune_rounded, text: q),
+                              ],
+                              if (synced.urgent)
+                                const _SmallTag(
+                                  icon: Icons.priority_high_rounded,
+                                  text: 'Urgent',
+                                ),
+                            ],
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Synced with Home Hub · ${synced.state} · ${synced.cooldownMin}m cooldown',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: LookoutTheme.muted,
+                                ),
+                              ),
+                            ),
+                            if (onDeleteSyncedRule != null &&
+                                !synced.locked &&
+                                !synced.builtIn)
+                              IconButton(
+                                tooltip: 'Delete rule',
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 20,
+                                  color: LookoutTheme.muted,
+                                ),
+                                onPressed: () async {
+                                  try {
+                                    await onDeleteSyncedRule!(synced);
+                                  } catch (e) {
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Could not delete rule ($e).',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
