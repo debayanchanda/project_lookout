@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lookout_mobile/ai/day_summary.dart';
 import 'package:lookout_mobile/ai/time_parse.dart';
@@ -45,6 +46,21 @@ class _SummaryFakeBridge implements HybridAiPort {
         ok: true,
         rawJson: '{}',
         source: 'on_device',
+        latencyMs: 100,
+      );
+
+  @override
+  Future<RuleCompileBridgeResult> detectZones({
+    required Uint8List imageBytes,
+    String mimeType = 'image/jpeg',
+    required String prompt,
+    required String cloudModel,
+    int timeoutMs = 20000,
+  }) async =>
+      const RuleCompileBridgeResult(
+        ok: true,
+        rawJson: '{"zones":[]}',
+        source: 'in_cloud',
         latencyMs: 100,
       );
 }

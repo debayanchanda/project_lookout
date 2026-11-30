@@ -22,6 +22,7 @@ import '../screens/alerts_screen.dart';
 import '../screens/assistant_screen.dart';
 import '../screens/rules_screen.dart';
 import '../screens/settings_screen.dart';
+import '../screens/zone_editor_screen.dart';
 import '../theme.dart';
 import '../widgets/lookout_mark.dart';
 import '../widgets/shared_widgets.dart';
@@ -406,6 +407,26 @@ class _HomeShellState extends State<HomeShell> {
                   onCreateRuleTap: () {
                     _assistantMode.value = AssistantMode.rule;
                     setState(() => _tabIndex = 1);
+                  },
+                  onEditZonesTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ZoneEditorScreen(
+                          homeName: home.name,
+                          initialZones: home.zones,
+                          bridge: widget.bridge,
+                          cloudModel: widget.config.cloudFastModel,
+                          canSaveToHome: !widget.isPreview,
+                          onSaveZones: (zones) async {
+                            if (widget.isPreview) return;
+                            await widget.repo.updateZones(
+                              homeId: widget.homeId,
+                              zones: zones,
+                            );
+                          },
+                        ),
+                      ),
+                    );
                   },
                 ),
               ],

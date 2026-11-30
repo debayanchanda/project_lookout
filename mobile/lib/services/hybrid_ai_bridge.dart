@@ -41,6 +41,14 @@ abstract class HybridAiPort {
     required String cloudModel,
     int timeoutMs = 15000,
   });
+
+  Future<RuleCompileBridgeResult> detectZones({
+    required Uint8List imageBytes,
+    String mimeType = 'image/jpeg',
+    required String prompt,
+    required String cloudModel,
+    int timeoutMs = 20000,
+  });
 }
 
 class MethodChannelHybridAiBridge implements HybridAiPort {
@@ -207,6 +215,68 @@ class MethodChannelHybridAiBridge implements HybridAiPort {
         ok: false,
         rawJson: '',
         source: mode == 'only_in_cloud' ? 'in_cloud' : 'on_device',
+        latencyMs: stopwatch.elapsedMilliseconds,
+        escalationReason: 'no_on_device',
+        error: e.toString(),
+      );
+    }
+  }
+
+  @override
+  Future<RuleCompileBridgeResult> detectZones({
+    required Uint8List imageBytes,
+    String mimeType = 'image/jpeg',
+    required String prompt,
+    required String cloudModel,
+    int timeoutMs = 20000,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'detectZones',
+        {
+          'imageBytes': imageBytes,
+          'mimeType': mimeType,
+          'prompt': prompt,
+          'cloudModel': cloudModel,
+          'timeoutMs': timeoutMs,
+        },
+      );
+      stopwatch.stop();
+      if (raw == null) {
+        return RuleCompileBridgeResult(
+          ok: false,
+          rawJson: '',
+          source: 'in_cloud',
+          latencyMs: stopwatch.elapsedMilliseconds,
+          escalationReason: 'no_on_device',
+          error: 'Empty native bridge response',
+        );
+      }
+      final res = RuleCompileBridgeResult(
+        ok: (raw['ok'] as bool?) ?? false,
+        rawJson: (raw['rawJson'] as String?) ?? '',
+        source: (raw['source'] as String?) ?? 'in_cloud',
+        latencyMs:
+            (raw['latencyMs'] as num?)?.toInt() ?? stopwatch.elapsedMilliseconds,
+        modelName: raw['modelName'] as String?,
+        escalationReason: raw['escalationReason'] as String?,
+        error: raw['error'] as String?,
+      );
+      telemetry?.record(
+        task: 'zone_detect',
+        source: res.ok ? res.source : 'blocked',
+        latencyMs: res.latencyMs,
+        modelName: res.modelName,
+        escalationReason: res.escalationReason,
+      );
+      return res;
+    } catch (e) {
+      stopwatch.stop();
+      return RuleCompileBridgeResult(
+        ok: false,
+        rawJson: '',
+        source: 'in_cloud',
         latencyMs: stopwatch.elapsedMilliseconds,
         escalationReason: 'no_on_device',
         error: e.toString(),

@@ -3,17 +3,21 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Check,
   Edit3,
+  Loader2,
   MapPin,
   Pentagon,
   Plus,
   RotateCcw,
   Save,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import type { Zone, ZoneType } from '@contract/types';
+import { detectRoomZones } from '@/ai/zoneDetect';
 import { LOCAL_DEMO_UID } from '@/data/auth';
-import { firebaseConfigured } from '@/data/firebase';
+import { loadConfig } from '@/data/config';
+import { ai, firebaseConfigured } from '@/data/firebase';
 import { firestoreRepos } from '@/data/repos';
 import { Toast, ZoneOverlay } from '@/ui';
 import { LookoutMark } from '@/ui/LookoutBrand';
@@ -115,6 +119,7 @@ export function ZoneEditor({
   const [editName, setEditName] = useState('');
   const [editType, setEditType] = useState<ZoneType>('normal');
   const [saving, setSaving] = useState(false);
+  const [detecting, setDetecting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -220,6 +225,40 @@ export function ZoneEditor({
     if (editingZoneId === id) setEditingZoneId(null);
   };
 
+  const handleAutoDetectZones = async () => {
+    setDetecting(true);
+    setStatusMessage(null);
+    try {
+      const cfg = await loadConfig();
+      const result = await detectRoomZones({
+        aiInstance: ai,
+        snapshotDataUrl: resolvedSnapshotUrl,
+        cloudModel: cfg.ai.cloudFastModel,
+      });
+      if (result.zones.length === 0) {
+        setStatusMessage(
+          'No clear bed, sofa, TV, or doorway zones were detected. Try drawing them manually.',
+        );
+        return;
+      }
+      setZones(result.zones);
+      setDraftPoints([]);
+      setActiveZoneId(result.zones[0]?.id ?? null);
+      const via = result.route === 'on_device' ? 'on-device AI' : 'Gemini (Firebase AI Logic)';
+      setStatusMessage(
+        `Detected ${result.zones.length} zone${result.zones.length === 1 ? '' : 's'} via ${via} (${result.latencyMs} ms). Review and click Save zones.`,
+      );
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error
+          ? err.message
+          : 'Could not auto-detect zones from this snapshot.',
+      );
+    } finally {
+      setDetecting(false);
+    }
+  };
+
   const handleSaveZones = async () => {
     setSaving(true);
     setStatusMessage(null);
@@ -270,6 +309,24 @@ export function ZoneEditor({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={detecting || saving || !resolvedSnapshotUrl.startsWith('data:image/')}
+              title={
+                resolvedSnapshotUrl.startsWith('data:image/')
+                  ? 'Scan this single room snapshot with AI to suggest Bed, Sofa, TV, and Exit zones'
+                  : 'Open Zones while monitoring your camera to capture a live room snapshot first'
+              }
+              onClick={() => void handleAutoDetectZones()}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#0F766E] bg-[#E6F4F1] px-4 text-sm font-semibold text-[#0D5F59] transition-colors hover:bg-[#0F766E] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {detecting ? (
+                <Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>{detecting ? 'Detecting zones…' : 'Auto-detect with AI'}</span>
+            </button>
             <button
               type="button"
               onClick={handleCancel}
@@ -398,7 +455,7 @@ export function ZoneEditor({
                     alt="Room snapshot for zone drawing"
                     draggable={false}
                     onError={() => setImgFailed(true)}
-                    className="h-full w-full object-cover opacity-80"
+                    className="h-full w-full object-fill opacity-90"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-[#0F1726] text-xs text-slate-400">
@@ -432,6 +489,19 @@ export function ZoneEditor({
                 <MapPin className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
                 <span>Configured zones ({zones.length})</span>
               </h2>
+              {zones.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZones([]);
+                    setActiveZoneId(null);
+                    setEditingZoneId(null);
+                  }}
+                  className="text-xs font-semibold text-rose-700 hover:underline"
+                >
+                  Clear all
+                </button>
+              )}
             </div>
 
             {zones.length === 0 ? (

@@ -313,6 +313,15 @@ class FirestoreRepo {
     });
   }
 
+  Future<void> updateZones({
+    required String homeId,
+    required List<HomeZone> zones,
+  }) async {
+    await _db.collection('homes').doc(homeId).update({
+      'zones': zones.take(16).map((z) => z.toMap()).toList(),
+    });
+  }
+
   Future<void> removeFcmToken({
     required String homeId,
     required String uid,

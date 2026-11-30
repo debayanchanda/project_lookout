@@ -64,6 +64,7 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
             "checkAvailability" -> handleCheckAvailability(result)
             "generateAsk" -> handleGenerateAsk(call, result)
             "compileRule" -> handleCompileRule(call, result)
+            "detectZones" -> handleDetectZones(call, result)
             else -> result.notImplemented()
         }
     }
@@ -215,6 +216,65 @@ class HybridAIBridge(private val context: Context) : MethodChannel.MethodCallHan
                 "escalationReason" to classifyFailure(t),
                 "error" to (t.message ?: "unavailable")
             )
+        }
+    }
+
+    private fun handleDetectZones(call: MethodCall, result: MethodChannel.Result) {
+        val imageBytes = call.argument<ByteArray>("imageBytes")
+        if (imageBytes == null || imageBytes.isEmpty()) {
+            result.success(
+                mapOf(
+                    "ok" to false,
+                    "rawJson" to "",
+                    "source" to "in_cloud",
+                    "latencyMs" to 0,
+                    "escalationReason" to "unclear",
+                    "error" to "Missing image bytes"
+                )
+            )
+            return
+        }
+        val mimeType = call.argument<String>("mimeType") ?: "image/jpeg"
+        val prompt = call.argument<String>("prompt") ?: ""
+        val cloudModel = call.argument<String>("cloudModel") ?: "gemini-2.5-flash"
+        val timeoutMs = (call.argument<Number>("timeoutMs")?.toLong() ?: 20000L).coerceIn(3000L, 45000L)
+
+        scope.launch {
+            val start = SystemClock.elapsedRealtime()
+            val payload = withContext(Dispatchers.IO) {
+                try {
+                    val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                        modelName = cloudModel,
+                        onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE)
+                    )
+                    val input = content {
+                        inlineData(imageBytes, mimeType)
+                        text(prompt)
+                    }
+                    val response = withTimeout(timeoutMs) { model.generateContent(input) }
+                    val usedOnDevice = response.inferenceSource == InferenceSource.ON_DEVICE
+                    mapOf(
+                        "ok" to true,
+                        "rawJson" to (response.text ?: ""),
+                        "source" to (if (usedOnDevice) "on_device" else "in_cloud"),
+                        "latencyMs" to (SystemClock.elapsedRealtime() - start).toInt(),
+                        "modelName" to (if (usedOnDevice) "gemini_nano" else cloudModel),
+                        "escalationReason" to (if (usedOnDevice) null else "no_on_device"),
+                        "error" to null
+                    )
+                } catch (t: Throwable) {
+                    mapOf(
+                        "ok" to false,
+                        "rawJson" to "",
+                        "source" to "in_cloud",
+                        "latencyMs" to (SystemClock.elapsedRealtime() - start).toInt(),
+                        "modelName" to cloudModel,
+                        "escalationReason" to classifyFailure(t),
+                        "error" to (t.message ?: "unavailable")
+                    )
+                }
+            }
+            result.success(payload)
         }
     }
 

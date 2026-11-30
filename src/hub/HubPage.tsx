@@ -315,6 +315,7 @@ export function HubPage() {
   const [otherHubStatus, setOtherHubStatus] = useState<HubStatusDoc | null>(null);
   const [leaseTakenOver, setLeaseTakenOver] = useState(false);
   const [viewMode, setViewMode] = useState<'camera' | 'stick'>('camera');
+  const [videoAspect, setVideoAspect] = useState<number>(16 / 9);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('alerts');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1828,25 +1829,46 @@ export function HubPage() {
         <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
           {/* Primary Full-Screen Dark Stage */}
           <main className="flex flex-1 flex-col justify-between gap-3 p-3 sm:p-4">
-            <div className="relative flex-1 min-h-[300px] overflow-hidden rounded-3xl border border-slate-800 bg-[#0B111B]">
-              <video
-                ref={videoRef}
-                muted
-                playsInline
-                className={`h-full w-full object-contain transition-opacity ${
-                  effectiveViewMode === 'stick' || paused ? 'opacity-0' : 'opacity-100'
-                }`}
-              />
-
-              <div className="pointer-events-none absolute inset-0">
-                <StickFigureCanvas
-                  tracks={stickTracks}
-                  privacyOnly={effectiveViewMode === 'stick'}
-                  showTrackIds
+            <div className="relative flex flex-1 min-h-[300px] items-center justify-center overflow-hidden rounded-3xl border border-slate-800 bg-[#0B111B]">
+              <div
+                className="relative w-full"
+                style={{
+                  aspectRatio: String(videoAspect),
+                  maxHeight: 'calc(100vh - 150px)',
+                  maxWidth: `calc((100vh - 150px) * ${videoAspect})`,
+                }}
+              >
+                <video
+                  ref={videoRef}
+                  muted
+                  playsInline
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget;
+                    if (v.videoWidth > 0 && v.videoHeight > 0) {
+                      setVideoAspect(v.videoWidth / v.videoHeight);
+                    }
+                  }}
+                  onResize={(e) => {
+                    const v = e.currentTarget;
+                    if (v.videoWidth > 0 && v.videoHeight > 0) {
+                      setVideoAspect(v.videoWidth / v.videoHeight);
+                    }
+                  }}
+                  className={`block h-full w-full object-fill transition-opacity ${
+                    effectiveViewMode === 'stick' || paused ? 'opacity-0' : 'opacity-100'
+                  }`}
                 />
-              </div>
 
-              <ZoneOverlay zones={zones} showLabels />
+                <div className="pointer-events-none absolute inset-0">
+                  <StickFigureCanvas
+                    tracks={stickTracks}
+                    privacyOnly={effectiveViewMode === 'stick'}
+                    showTrackIds
+                  />
+                </div>
+
+                <ZoneOverlay zones={zones} showLabels />
+              </div>
 
               {paused && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B111B]/85 p-6 text-center">

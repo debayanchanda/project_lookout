@@ -68,17 +68,42 @@ class HomeZone {
     required this.id,
     required this.name,
     required this.type,
+    this.points = const [],
   });
 
   final String id;
   final String name;
   final String type;
+  final List<List<double>> points;
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'name': name,
+        'type': type,
+        'points': points
+            .map((p) => p.length >= 2 ? [p[0], p[1]] : [0.0, 0.0])
+            .toList(),
+      };
 
   factory HomeZone.fromMap(Map<String, dynamic> map) {
+    final rawPoints = map['points'];
+    final parsedPoints = <List<double>>[];
+    if (rawPoints is List) {
+      for (final item in rawPoints) {
+        if (item is List && item.length >= 2) {
+          final x = (item[0] as num?)?.toDouble();
+          final y = (item[1] as num?)?.toDouble();
+          if (x != null && y != null) {
+            parsedPoints.add([x, y]);
+          }
+        }
+      }
+    }
     return HomeZone(
       id: (map['id'] as String?) ?? '',
       name: (map['name'] as String?) ?? 'Room',
       type: (map['type'] as String?) ?? 'normal',
+      points: parsedPoints,
     );
   }
 }
