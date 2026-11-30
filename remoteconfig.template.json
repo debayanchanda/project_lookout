@@ -1,0 +1,173 @@
+{
+  "conditions": [],
+  "parameters": {
+    "detect_fallDropVel": {
+      "defaultValue": {
+        "value": "1.2"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.fallDropVel default"
+    },
+    "detect_lowTorsoDeg": {
+      "defaultValue": {
+        "value": "55"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.lowTorsoDeg default"
+    },
+    "detect_lowHoldSec": {
+      "defaultValue": {
+        "value": "3"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.lowHoldSec default"
+    },
+    "detect_slowFloorSec": {
+      "defaultValue": {
+        "value": "60"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.slowFloorSec default"
+    },
+    "detect_noMoveSec": {
+      "defaultValue": {
+        "value": "60"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.noMoveSec default"
+    },
+    "detect_backstopSec": {
+      "defaultValue": {
+        "value": "120"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.backstopSec default"
+    },
+    "detect_helpHoldSec": {
+      "defaultValue": {
+        "value": "3"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.helpHoldSec default"
+    },
+    "detect_stillMin": {
+      "defaultValue": {
+        "value": "120"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 detect.stillMin default"
+    },
+    "notes_heartbeatMin": {
+      "defaultValue": {
+        "value": "5"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 notes.heartbeatMin default"
+    },
+    "ai_cloudFastModel": {
+      "defaultValue": {
+        "value": "gemini-3.8-flash"
+      },
+      "valueType": "STRING",
+      "description": "Lookout v2 ai.cloudFastModel default"
+    },
+    "ai_cloudStrongModel": {
+      "defaultValue": {
+        "value": "gemini-4-hydrogen"
+      },
+      "valueType": "STRING",
+      "description": "Lookout v2 ai.cloudStrongModel default"
+    },
+    "ai_onDeviceMaxTokens": {
+      "defaultValue": {
+        "value": "3000"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 ai.onDeviceMaxTokens default"
+    },
+    "ai_onDeviceMaxTokensAndroid": {
+      "defaultValue": {
+        "value": "3000"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 ai.onDeviceMaxTokensAndroid default"
+    },
+    "ai_onDeviceMaxTokensIos": {
+      "defaultValue": {
+        "value": "3500"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 ai.onDeviceMaxTokensIos default"
+    },
+    "ai_askHubTimeoutSec": {
+      "defaultValue": {
+        "value": "8"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 ai.askHubTimeoutSec default"
+    },
+    "caps_cloudCallsPerHomePerDay": {
+      "defaultValue": {
+        "value": "200"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 caps.cloudCallsPerHomePerDay default"
+    },
+    "caps_cloudFramesPerHomePerDay": {
+      "defaultValue": {
+        "value": "30"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 caps.cloudFramesPerHomePerDay default"
+    },
+    "caps_demoCloudCallsPerSession": {
+      "defaultValue": {
+        "value": "15"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 caps.demoCloudCallsPerSession default"
+    },
+    "escalation_repeatMin": {
+      "defaultValue": {
+        "value": "2"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 escalation.repeatMin default"
+    },
+    "escalation_backupMin": {
+      "defaultValue": {
+        "value": "5"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 escalation.backupMin default"
+    },
+    "escalation_maxMin": {
+      "defaultValue": {
+        "value": "60"
+      },
+      "valueType": "NUMBER",
+      "description": "Lookout v2 escalation.maxMin default"
+    },
+    "demo_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Lookout v2 demo.enabled default"
+    },
+    "app_minVersion": {
+      "defaultValue": {
+        "value": "0.1.0"
+      },
+      "valueType": "STRING",
+      "description": "Lookout v2 app.minVersion default"
+    },
+    "hub_minVersion": {
+      "defaultValue": {
+        "value": "0.1.0"
+      },
+      "valueType": "STRING",
+      "description": "Lookout v2 hub.minVersion default"
+    }
+  }
+}

@@ -11,6 +11,8 @@ functions/lib/
 .env.*
 !.env.example
 *.local
+*.local.json
+.artifacts/
 google-services.json
 GoogleService-Info.plist
 service-account*.json
@@ -28,6 +30,7 @@ ui-debug.log
 *.aab
 *.ipa
 .gradle/
+.kotlin/
 local.properties
 DerivedData/
 xcuserdata/

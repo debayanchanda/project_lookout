@@ -1,0 +1,23 @@
+# Lookout Home Hub — go2rtc Configuration
+# Run go2rtc on the SAME computer as the Chrome Hub page so the HTTPS Hub
+# connects to http://localhost:1984 (avoids mixed-content blocks on LAN IPs).
+#
+# Install go2rtc: https://github.com/AlexxIT/go2rtc/releases
+# Run: go2rtc -config docs/go2rtc.yaml
+
+api:
+  listen: ":1984"
+  # Allows the hosted Lookout Hub page (https://project-lookout-11c52.web.app)
+  # to negotiate WebRTC with http://localhost:1984.
+  origin: "*"
+
+webrtc:
+  listen: ":8555"
+
+streams:
+  # Replace CAMERA_USER, CAMERA_PASS, and 192.168.1.50 with your local camera's
+  # RTSP credentials (create a dedicated local camera account in your camera app).
+  # Use stream2 (sub-stream, 640x360 or 720p) for lower CPU usage on MediaPipe.
+  living_room:
+    - rtsp://CAMERA_USER:CAMERA_PASS@192.168.1.50:554/stream2
+    - ffmpeg:living_room#video=h264#hardware

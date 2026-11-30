@@ -1,0 +1,40 @@
+{
+  "lifecycle": {
+    "rule": [
+      {
+        "action": {
+          "type": "Delete"
+        },
+        "condition": {
+          "age": 1,
+          "matchesPrefix": [
+            "homes/"
+          ]
+        }
+      }
+    ]
+  },
+  "softDeletePolicy": {
+    "retentionDurationSeconds": "0"
+  },
+  "versioning": {
+    "enabled": false
+  },
+  "iamConfiguration": {
+    "publicAccessPrevention": "enforced"
+  },
+  "cors": [
+    {
+      "origin": [
+        "https://project-lookout-11c52.web.app",
+        "https://project-lookout-11c52.firebaseapp.com",
+        "http://localhost:5173",
+        "http://localhost:4173"
+      ],
+      "method": [
+        "GET"
+      ],
+      "maxAgeSeconds": 3600
+    }
+  ]
+}
