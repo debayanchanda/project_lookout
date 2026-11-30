@@ -142,15 +142,16 @@ class RulesScreen extends StatelessWidget {
                     OutlinedButton.icon(
                       onPressed: onEditZonesTap,
                       style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.white.withValues(alpha: 0.14),
                         foregroundColor: Colors.white,
                         side: BorderSide(
                           color: Colors.white.withValues(alpha: 0.35),
                         ),
                         minimumSize: const Size(double.infinity, 44),
                       ),
-                      icon: const Icon(Icons.grid_view_rounded, size: 17),
+                      icon: const Icon(Icons.videocam_outlined, size: 18),
                       label: Text(
-                        'Edit Room Zones (${home?.zones.length ?? 0})',
+                        'Live Camera & Room Zones (${home?.zones.length ?? 0})',
                       ),
                     ),
                   ],

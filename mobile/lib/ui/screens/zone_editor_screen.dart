@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -56,6 +57,9 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
   String? _activeZoneId;
   Uint8List? _snapshotBytes;
   bool _loadingSnapshot = false;
+  bool _livePreview = false;
+  bool _liveFrameInFlight = false;
+  Timer? _liveTimer;
   bool _detecting = false;
   bool _saving = false;
   String? _statusMessage;
@@ -73,9 +77,64 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
 
   @override
   void dispose() {
+    _stopLivePreview();
     _nameController.dispose();
     _snapshotUrlController.dispose();
     super.dispose();
+  }
+
+  void _stopLivePreview() {
+    _liveTimer?.cancel();
+    _liveTimer = null;
+    _livePreview = false;
+  }
+
+  Future<void> _toggleLivePreview() async {
+    if (_livePreview) {
+      setState(() {
+        _stopLivePreview();
+        _statusMessage = 'Live camera preview paused.';
+      });
+      return;
+    }
+    final ok = await _fetchLocalSnapshot(silentSuccess: true);
+    if (!ok || !mounted) return;
+    setState(() {
+      _livePreview = true;
+      _statusMessage =
+          'Live Wi-Fi camera view active (~2 fps, 0 B uploaded). Zones shown live on top.';
+    });
+    _liveTimer?.cancel();
+    _liveTimer = Timer.periodic(const Duration(milliseconds: 450), (_) {
+      if (!mounted || !_livePreview || _liveFrameInFlight) return;
+      _pollLiveFrame();
+    });
+  }
+
+  Future<void> _pollLiveFrame() async {
+    final rawUrl = _snapshotUrlController.text.trim();
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || !uri.hasScheme || !uri.hasAuthority) return;
+    _liveFrameInFlight = true;
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final req = await client.getUrl(uri);
+      final resp = await req.close().timeout(const Duration(seconds: 4));
+      if (resp.statusCode == 200) {
+        final chunks = <int>[];
+        await for (final chunk in resp) {
+          chunks.addAll(chunk);
+        }
+        if (mounted && chunks.isNotEmpty) {
+          setState(() => _snapshotBytes = Uint8List.fromList(chunks));
+        }
+      }
+    } catch (_) {
+      // Keep last good frame on transient Wi-Fi drop.
+    } finally {
+      client.close(force: true);
+      _liveFrameInFlight = false;
+    }
   }
 
   Future<void> _loadSavedSnapshotUrl() async {
@@ -86,19 +145,19 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
     }
   }
 
-  Future<void> _fetchLocalSnapshot() async {
+  Future<bool> _fetchLocalSnapshot({bool silentSuccess = false}) async {
     final rawUrl = _snapshotUrlController.text.trim();
     if (rawUrl.isEmpty) {
       setState(() {
         _statusMessage =
-            'Enter your Hub go2rtc snapshot URL, e.g. http://<MAC_LAN_IP>:1984/api/frame.jpeg?src=living_room';
+            'Enter your Hub go2rtc snapshot URL, e.g. http://<HUB_IP>:1984/api/frame.jpeg?src=living_room';
       });
-      return;
+      return false;
     }
     final uri = Uri.tryParse(rawUrl);
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) {
       setState(() => _statusMessage = 'Invalid snapshot URL.');
-      return;
+      return false;
     }
 
     setState(() {
@@ -120,18 +179,22 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
       await for (final chunk in resp) {
         chunks.addAll(chunk);
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _snapshotBytes = Uint8List.fromList(chunks);
-        _statusMessage =
-            'Loaded local room snapshot. Tap Auto-detect with AI or drag to draw zones.';
+        if (!silentSuccess) {
+          _statusMessage =
+              'Loaded local room snapshot. Tap Live View, Auto-detect AI, or drag to draw zones.';
+        }
       });
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _statusMessage =
             'Could not reach local go2rtc snapshot ($e). Make sure your phone and Hub are on the same Wi-Fi.';
       });
+      return false;
     } finally {
       client.close(force: true);
       if (mounted) setState(() => _loadingSnapshot = false);
@@ -325,7 +388,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed:
-                            _loadingSnapshot ? null : _fetchLocalSnapshot,
+                            _loadingSnapshot ? null : _toggleLivePreview,
                         icon: _loadingSnapshot
                             ? const SizedBox(
                                 width: 14,
@@ -333,8 +396,13 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                                 child:
                                     CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Icon(Icons.camera_alt_outlined, size: 17),
-                        label: const Text('Load Snapshot'),
+                            : Icon(
+                                _livePreview
+                                    ? Icons.pause_circle_outline
+                                    : Icons.videocam_outlined,
+                                size: 17,
+                              ),
+                        label: Text(_livePreview ? 'Pause Live' : 'Live View'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -395,6 +463,7 @@ class _ZoneEditorScreenState extends State<ZoneEditorScreen> {
                           Image.memory(
                             _snapshotBytes!,
                             fit: BoxFit.fill,
+                            gaplessPlayback: true,
                           )
                         else
                           const Center(
