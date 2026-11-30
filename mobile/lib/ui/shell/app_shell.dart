@@ -397,8 +397,10 @@ class _HomeShellState extends State<HomeShell> {
         // never fills the lens with the brand colour.
         selectedIconColor: LookoutTheme.ink,
         selectedLabelColor: LookoutTheme.ink,
+        selectedLabelStyle: const TextStyle(decoration: TextDecoration.none),
         unselectedIconColor: LookoutTheme.muted,
         unselectedLabelColor: LookoutTheme.muted,
+        unselectedLabelStyle: const TextStyle(decoration: TextDecoration.none),
         tabs: [
           GlassTab(
             icon: _TabIcon(
